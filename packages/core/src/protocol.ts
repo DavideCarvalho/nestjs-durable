@@ -14,6 +14,9 @@ export function stepId(runId: string, seq: number): string {
  *  so `ctx.breakpoint` (which records it) and `engine.continue` (which signals it) agree. */
 export const breakpointToken = (runId: string, seq: number): string => `bp:${runId}:${seq}`;
 
+/** Whether a signal waiter's token is a {@link breakpointToken}. */
+export const isBreakpointToken = (token: string): boolean => token.startsWith('bp:');
+
 /** A remote-worker step body. The optional `log` records sub-process outcomes and debug/error
  *  lines that ride back on the result — the TypeScript twin of the Python SDK's `StepContext`. */
 export type StepHandler = (input: unknown, log: StepLogger) => Promise<unknown> | unknown;
