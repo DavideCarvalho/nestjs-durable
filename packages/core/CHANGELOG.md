@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable-core
 
+## 0.107.2
+
+### Patch Changes
+
+- [#499](https://github.com/DavideCarvalho/nestjs-durable/pull/499) [`0f42a99`](https://github.com/DavideCarvalho/nestjs-durable/commit/0f42a992fb8369afdaf104a5e19367314ac87e4d) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - A continued breakpoint keeps its own checkpoint: the `breakpoint:<label>` name it parked under and the time it parked, now completed. It used to be overwritten by a `signal:bp:<run>:<seq>` checkpoint stamped at the moment of Continue, so a timeline lost which breakpoint it was and how long it waited.
+
 ## 0.107.1
 
 ### Patch Changes
