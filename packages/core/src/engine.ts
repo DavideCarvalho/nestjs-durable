@@ -190,7 +190,7 @@ import {
   routeFor,
 } from './on-error';
 import { CORE_ORIGIN } from './origin';
-import { breakpointToken, stepId } from './protocol';
+import { breakpointToken, isBreakpointToken, stepId } from './protocol';
 import type { QueueConfig } from './queue';
 import { remoteCallMaxAttempts, remoteCallRetries } from './remote-call-policy';
 import { markRemoteEvent } from './remote-event';
@@ -6638,6 +6638,28 @@ export class WorkflowEngine {
   }
 
   /**
+   * The checkpoint a continued breakpoint resolves to: its own, completed, keeping the
+   * `breakpoint:<label>` name it parked under and the time it parked, so a timeline still shows it
+   * as that breakpoint and how long it waited. `null` for any other waiter, or a breakpoint whose
+   * parked checkpoint is gone, which resolves as an ordinary signal.
+   */
+  private async continuedBreakpoint(
+    waiter: SignalWaiter,
+    payload: unknown,
+  ): Promise<StepCheckpoint | null> {
+    if (!isBreakpointToken(waiter.token)) return null;
+    const parked = await this.store.getCheckpoint(waiter.runId, waiter.seq);
+    if (!parked || !parked.name.startsWith(BREAKPOINT)) return null;
+    return {
+      ...parked,
+      status: 'completed',
+      output: payload,
+      finishedAt: new Date(),
+      parallelGroup: waiter.parallelGroup ?? parked.parallelGroup,
+    };
+  }
+
+  /**
    * Deliver a signal to an already-known waiter: write its resolving `signal:<token>` checkpoint and
    * resume the run. Shared by {@link signal}'s direct hit, its post-buffer re-check reclaim, and the
    * due-timer reconcile sweep ({@link reconcileSignalWaiter}) — all three resolve a waiter the exact
@@ -6651,18 +6673,19 @@ export class WorkflowEngine {
   ): Promise<RunResult | null> {
     if (isAnyMember(waiter)) return this.deliverToWaitAny(waiter, payload, resumeHere, committed);
     await this.store.saveCheckpoint(
-      instantCheckpoint({
-        runId: waiter.runId,
-        seq: waiter.seq,
-        name: `signal:${waiter.token}`,
-        kind: 'signal',
-        output: payload,
-        // Carry the awaiting command's fan group (set when a `ctx.gather_children`/`ctx.all` fan-out
-        // registered this waiter) onto the resolving `signal:child:<id>` checkpoint, so the dashboard
-        // groups the child fan-out vertically instead of rendering it as a sequential chain. Undefined
-        // for an ordinary (non-fan) signal/child await.
-        parallelGroup: waiter.parallelGroup,
-      }),
+      (await this.continuedBreakpoint(waiter, payload)) ??
+        instantCheckpoint({
+          runId: waiter.runId,
+          seq: waiter.seq,
+          name: `signal:${waiter.token}`,
+          kind: 'signal',
+          output: payload,
+          // Carry the awaiting command's fan group (set when a `ctx.gather_children`/`ctx.all` fan-out
+          // registered this waiter) onto the resolving `signal:child:<id>` checkpoint, so the dashboard
+          // groups the child fan-out vertically instead of rendering it as a sequential chain. Undefined
+          // for an ordinary (non-fan) signal/child await.
+          parallelGroup: waiter.parallelGroup,
+        }),
     );
     committed?.();
     if (await this.fanStillWaiting(waiter, payload)) {

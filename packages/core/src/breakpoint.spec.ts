@@ -35,6 +35,30 @@ describe('WorkflowEngine — breakpoints', () => {
     expect((await store.listCheckpoints('run1')).some((c) => c.status === 'pending')).toBe(false);
   });
 
+  it('keeps the breakpoint name and the time it parked once continued', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-25T15:44:00Z'));
+      const store = new InMemoryStateStore();
+      const engine = new WorkflowEngine({ store });
+      engine.register('wf', '1', async (ctx) => {
+        await ctx.breakpoint('before:askTheAi');
+        return 'done';
+      });
+      await startRun(engine, 'wf', {}, 'run1');
+
+      vi.setSystemTime(new Date('2026-11-30T13:57:00Z'));
+      await engine.continue('run1');
+
+      const bp = (await store.listCheckpoints('run1')).find((c) => c.kind === 'signal');
+      expect(bp).toMatchObject({ name: 'breakpoint:before:askTheAi', status: 'completed' });
+      expect(bp?.startedAt.toISOString()).toBe('2026-11-25T15:44:00.000Z');
+      expect(bp?.finishedAt?.toISOString()).toBe('2026-11-30T13:57:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('continue() is a no-op (null) for a run not paused at a breakpoint', async () => {
     const store = new InMemoryStateStore();
     const engine = new WorkflowEngine({ store });
