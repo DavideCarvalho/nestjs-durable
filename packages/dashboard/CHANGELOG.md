@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable-dashboard
 
+## 0.70.1
+
+### Patch Changes
+
+- [#500](https://github.com/DavideCarvalho/nestjs-durable/pull/500) [`53c236a`](https://github.com/DavideCarvalho/nestjs-durable/commit/53c236a82a82b243807307feb13db392b5a5fdd0) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - Accept `@nestjs/authorization` 1.0: the optional peer range is now `^0.1.0 || ^1.0.0`.
+
 ## 0.70.0
 
 ### Minor Changes
