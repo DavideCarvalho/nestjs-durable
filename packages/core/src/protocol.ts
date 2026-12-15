@@ -1,7 +1,7 @@
 import { runOutsideWorkflowCtx } from './ambient-ctx';
 import { runInStepLogger } from './ambient-step';
 import { runDurableExecution } from './execution-hooks';
-import type { RemoteTask, StepEvent, StepLogger, StepResult } from './interfaces';
+import type { RemoteTask, StepEvent, StepLogger, StepResult, StepStart } from './interfaces';
 import { createStepLogger } from './step-logger';
 
 /** Canonical step id — the stable identity of a step within a run, used for dedupe and
@@ -23,12 +23,15 @@ export type StepHandler = (input: unknown, log: StepLogger) => Promise<unknown> 
 
 /**
  * Run `handler` for `task` and produce the wire-format {@link StepResult}. Pure (no transport,
- * no I/O beyond the handler), so every transport — and any language port — can share the exact
- * same completed / failed / no-handler contract instead of re-deriving it.
+ * no I/O beyond the handler and `announce`), so every transport — and any language port — can share
+ * the exact same completed / failed / no-handler contract instead of re-deriving it. `announce`, when
+ * given, is called with the attempt's {@link StepStart} before the handler runs (not for a task with
+ * no handler).
  */
 export async function runStepHandler(
   task: RemoteTask,
   handler: StepHandler | undefined,
+  announce?: (start: StepStart) => Promise<void>,
 ): Promise<StepResult> {
   // Stamp the worker's pickup time so the engine can report queue-wait (startedAt − enqueuedAt).
   // This is the one place every transport funnels through, so timing comes for free everywhere.
@@ -39,6 +42,18 @@ export async function runStepHandler(
       status: 'failed',
       error: { message: `no handler for ${task.name}`, retryable: false },
     };
+  }
+  // `announce` (a transport's `publishStepStart`) tells the engine this attempt began, before the
+  // handler runs, so a step whose worker dies mid-run still leaves its start on the checkpoint.
+  // Best-effort: a failed announcement costs that visibility, never the step.
+  if (announce) {
+    await announce({
+      runId: task.runId,
+      seq: task.seq,
+      stepId: task.stepId,
+      startedAt: base.startedAt,
+      attempt: task.attempt,
+    }).catch(() => undefined);
   }
   const events: StepEvent[] = [];
   const withEvents = (result: StepResult): StepResult =>

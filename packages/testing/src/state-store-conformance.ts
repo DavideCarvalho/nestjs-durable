@@ -1483,6 +1483,93 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
     );
 
     t(
+      'settleResultsIfPending keeps the stored events when a result carries none, and adds to none',
+      async () => {
+        if (!store.settleResultsIfPending) return;
+        await store.createRun(run());
+        const later = new Date(at.getTime() + 60_000);
+        const trail = [{ at: 1, level: 'warn' as const, message: 'attempt 1 interrupted' }];
+        await store.saveCheckpoint(
+          checkpoint({ kind: 'remote', status: 'pending', events: trail, output: undefined }),
+        );
+        await store.saveCheckpoint(
+          checkpoint({ seq: 1, stepId: 'r1:1', kind: 'remote', status: 'pending' }),
+        );
+        const mine = [{ at: 2, level: 'info' as const, message: 'done' }];
+        const [kept, own] = await store.settleResultsIfPending([
+          { runId: 'r1', seq: 0, status: 'completed', output: 1, finishedAt: later },
+          { runId: 'r1', seq: 1, status: 'completed', output: 2, events: mine, finishedAt: later },
+        ]);
+        expect(kept?.events).toEqual(trail);
+        expect(own?.events).toEqual(mine);
+        expect((await store.getCheckpoint('r1', 1))?.events).toEqual(mine);
+      },
+    );
+
+    t(
+      'recordStepStart records each start of a dispatched step and counts an interrupted one',
+      async () => {
+        // Optional (the engine falls back to a read and a compare-and-set): exercised when present.
+        if (!store.recordStepStart) return;
+        await store.createRun(run());
+        const pending = checkpoint({
+          kind: 'remote',
+          status: 'pending',
+          input: { prompt: 'p' },
+          output: undefined,
+          workerGroup: 'llm',
+          wakeAt: 5_000,
+        });
+        await store.saveCheckpoint(pending);
+        const start = (ms: number, worker: string, attempt = 1) => ({
+          runId: 'r1',
+          seq: 0,
+          stepId: 'r1:0',
+          startedAt: at.getTime() + ms,
+          attempt,
+          worker,
+        });
+
+        const first = await store.recordStepStart(start(1_000, 'a'));
+        expect(first?.attempts).toBe(1);
+        expect(first?.startedAt.getTime()).toBe(at.getTime() + 1_000);
+        expect(first?.events?.map((e) => e.name)).toEqual(['step.attempt.started']);
+        // The same notice again, a start of an older dispatch, and another step's id: nothing.
+        expect(await store.recordStepStart(start(1_000, 'a'))).toBeNull();
+        expect(await store.recordStepStart(start(2_000, 'c', 0))).toBeNull();
+        expect(await store.recordStepStart({ ...start(2_000, 'c'), stepId: 'r1:9' })).toBeNull();
+        expect(await store.recordStepStart({ ...start(2_000, 'c'), seq: 9 })).toBeNull();
+
+        // A second start of the same dispatch: the first attempt was interrupted.
+        const second = await store.recordStepStart(start(300_000, 'b'));
+        expect(second?.attempts).toBe(2);
+        expect(second?.startedAt.getTime()).toBe(at.getTime() + 300_000);
+        expect(second?.events?.map((e) => [e.name, e.data])).toEqual([
+          ['step.attempt.started', { attempt: 1, worker: 'a' }],
+          ['step.attempt.interrupted', { attempt: 1, startedAt: at.getTime() + 1_000 }],
+          ['step.attempt.started', { attempt: 2, worker: 'b' }],
+        ]);
+        // As stored, every other column as it was.
+        const stored = await store.getCheckpoint('r1', 0);
+        expect(stored?.attempts).toBe(2);
+        expect(stored?.startedAt.getTime()).toBe(at.getTime() + 300_000);
+        expect(stored?.events).toEqual(second?.events);
+        expect(stored?.status).toBe('pending');
+        expect(stored?.input).toEqual({ prompt: 'p' });
+        expect(stored?.workerGroup).toBe('llm');
+        expect(stored?.wakeAt).toBe(5_000);
+        expect(stored?.enqueuedAt.getTime()).toBe(at.getTime());
+
+        // A settled step keeps its result.
+        await store.saveCheckpoint({ ...pending, seq: 1, stepId: 'r1:1', status: 'completed' });
+        expect(
+          await store.recordStepStart({ ...start(400_000, 'b'), seq: 1, stepId: 'r1:1' }),
+        ).toBeNull();
+        expect((await store.getCheckpoint('r1', 1))?.events).toBeUndefined();
+      },
+    );
+
+    t(
       'settleResultsIfPending settles pending rows and reads them back without their input',
       async () => {
         // Optional (the engine falls back to a read and settleCheckpointsIfPending): exercised when present.
@@ -1586,8 +1673,10 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
         ]);
         expect(arrays?.status).toBe('completed');
         expect(arrays?.output).toEqual([{ row: 1 }, { row: 2 }]);
-        expect(arrays?.events).toEqual(events);
-        expect((await store.getCheckpoint('r1', 4))?.events).toEqual(events);
+        // The result's events follow the ones the row already had.
+        const trail = [{ at: 1, level: 'info', message: 'queued' }, ...events];
+        expect(arrays?.events).toEqual(trail);
+        expect((await store.getCheckpoint('r1', 4))?.events).toEqual(trail);
         // What was read back is what is stored, input included.
         const stored = await store.getCheckpoint('r1', 0);
         expect(stored?.output).toEqual({ n: 0 });

@@ -22,6 +22,7 @@ import {
   type StartRunMessage,
   type StepHandler,
   type StepResult,
+  type StepStart,
   type TenantEvent,
   type Transport,
   type WorkerDescriptor,
@@ -642,6 +643,11 @@ export class BullMQTransport implements Transport, ControlPlane {
   // Every `onDecision` handler — each gets every decision (see `onDecision`).
   private readonly decisionHandlers = new Set<(decision: WorkflowDecision) => Promise<void>>();
   private stepEventsWorker?: ConsumerLike;
+  private stepStartsWorker?: ConsumerLike;
+  // Whether an engine consumes the step-starts queue, re-read at most every
+  // RESULT_BATCH_CONSUMERS_TTL_MS (see `stepStartsConsumed`).
+  private stepStartConsumers?: { consumed: boolean; at: number };
+  private stepStartConsumersRead: Promise<boolean> | undefined;
   private startRunWorker?: ConsumerLike;
   private runRequestWorker?: ConsumerLike;
   // Deferred consumption (see `deferConsumers`): consumer starts parked until `startConsumers()`.
@@ -1150,6 +1156,54 @@ export class BullMQTransport implements Transport, ControlPlane {
     this.stepEventsWorker = this.makeWorker(this.stepEventsName(), (job) =>
       handler(job.data as WorkflowStepEvent),
     );
+  }
+
+  private stepStartsName(): string {
+    return `${this.#effectivePrefix()}-step-starts`;
+  }
+
+  /**
+   * worker → engine: an attempt of a step began (see {@link StepStart}). Point-to-point on its own
+   * queue, so one engine instance records each start. Sent only while an engine consumes the queue
+   * (an engine from before step starts, or none at all, would leave the jobs to pile up).
+   */
+  async publishStepStart(start: StepStart): Promise<void> {
+    if (!(await this.stepStartsConsumed())) return;
+    await this.queue(this.stepStartsName()).add('stepStart', start, {
+      removeOnComplete: true,
+      removeOnFail: true,
+    });
+  }
+
+  /** engine ← worker: consume step starts. Starts the consumer on first call. */
+  onStepStart(handler: (start: StepStart) => Promise<void>): void {
+    if (this.stepStartsWorker) return;
+    this.stepStartsWorker = this.makeWorker(this.stepStartsName(), (job) =>
+      handler(job.data as StepStart),
+    );
+  }
+
+  /**
+   * Whether an engine consumes the step-starts queue: this instance's own consumer, else a live
+   * BullMQ worker on it, re-read at most every {@link RESULT_BATCH_CONSUMERS_TTL_MS}. A failed read
+   * answers no, so the start is not announced.
+   */
+  private async stepStartsConsumed(): Promise<boolean> {
+    if (this.stepStartsWorker) return true;
+    const known = this.stepStartConsumers;
+    if (known && Date.now() - known.at < RESULT_BATCH_CONSUMERS_TTL_MS) return known.consumed;
+    this.stepStartConsumersRead ??= Promise.resolve()
+      .then(() => this.queue(this.stepStartsName()).getWorkersCount())
+      .then(
+        (count) => count > 0,
+        () => false,
+      )
+      .then((consumed) => {
+        this.stepStartConsumers = { consumed, at: Date.now() };
+        this.stepStartConsumersRead = undefined;
+        return consumed;
+      });
+    return this.stepStartConsumersRead;
   }
 
   /**
@@ -1812,9 +1866,13 @@ export class BullMQTransport implements Transport, ControlPlane {
     controller.onStart();
     let ok = false;
     try {
+      // The attempt's start is announced with this process's id, so a step re-run after its worker
+      // died (BullMQ redelivers a stalled job) shows both attempts and where each ran.
       const result = await this.withStepTimeout(
         task,
-        runStepHandler(task, this.handlers.get(task.name)),
+        runStepHandler(task, this.handlers.get(task.name), (start) =>
+          this.publishStepStart({ ...start, worker: this.instanceId }),
+        ),
       );
       ok = result.status === 'completed';
       await this.publishResult(result, task.replyTo);
@@ -2687,6 +2745,7 @@ export class BullMQTransport implements Transport, ControlPlane {
       ...[...this.replyDrains.values()].map((d) => d.worker),
       this.decisionsWorker,
       this.stepEventsWorker,
+      this.stepStartsWorker,
       this.startRunWorker,
       this.runRequestWorker,
       ...this.runWorkers,

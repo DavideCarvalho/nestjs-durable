@@ -9,6 +9,7 @@ import type {
   RunQueueOptions,
   StartRunMessage,
   StepResult,
+  StepStart,
   Transport,
   WorkerHeartbeat,
   WorkflowDecision,
@@ -169,6 +170,16 @@ export class TransportPool {
   onStartRun(handler: (msg: StartRunMessage) => Promise<void>): void {
     for (const { transport } of this.transports) {
       transport.onStartRun?.(handler);
+    }
+  }
+
+  /**
+   * Register the engine's {@link StepStart} consumer on every transport that carries step starts
+   * ({@link Transport.onStepStart}); a transport without it is skipped.
+   */
+  onStepStart(handler: (start: StepStart) => Promise<void>): void {
+    for (const { transport } of this.transports) {
+      transport.onStepStart?.(handler);
     }
   }
 

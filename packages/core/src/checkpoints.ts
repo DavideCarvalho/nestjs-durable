@@ -1,4 +1,4 @@
-import type { StepCheckpoint, StepError, StepEvent, StepKind } from './interfaces';
+import type { StepCheckpoint, StepError, StepEvent, StepKind, StepStart } from './interfaces';
 import { stepId } from './protocol';
 
 /**
@@ -29,6 +29,109 @@ export function lostStepEvent(
       outcome === 'lost'
         ? `dispatch lost and the re-drive bound is spent after ${attempts} dispatch(es) — failing the step`
         : `re-dispatched after a lost dispatch (attempt ${attempts}): the step's lease lapsed with no result and no heartbeat`,
+  };
+}
+
+/**
+ * The step-event names an attempt's start stamps on a dispatched step's trail (see
+ * {@link applyStepStart}): `step.attempt.started` = an attempt began executing on a worker
+ * (`data: { attempt, worker? }`); `step.attempt.interrupted` = an attempt that had started never
+ * returned a result and the step started again (`data: { attempt, startedAt }`, the interrupted one).
+ */
+export const STEP_ATTEMPT_STARTED_EVENT = 'step.attempt.started';
+export const STEP_ATTEMPT_INTERRUPTED_EVENT = 'step.attempt.interrupted';
+
+/** Whether `e` is one of the events {@link applyStepStart} adds to a step's trail. */
+export function isStepAttemptEvent(e: StepEvent): boolean {
+  return e.name === STEP_ATTEMPT_STARTED_EVENT || e.name === STEP_ATTEMPT_INTERRUPTED_EVENT;
+}
+
+/**
+ * The events a step settled from a result keeps: the ones already on its `pending` row (what the
+ * engine recorded while it ran: its attempts' starts, a lost dispatch's re-drive) followed by the
+ * result's own. `stored` alone when the result carries none. When either side is not an array (a
+ * codec stored them encoded), the result's replace the stored ones.
+ */
+export function mergeSettledEvents(stored: unknown, result: unknown): StepEvent[] | undefined {
+  if (result == null) return (stored ?? undefined) as StepEvent[] | undefined;
+  if (Array.isArray(stored) && Array.isArray(result)) {
+    return stored.length === 0 ? (result as StepEvent[]) : [...stored, ...result];
+  }
+  return result as StepEvent[];
+}
+
+/** The attempt number a `step.attempt.started` event records, if `e` is one. */
+function startedAttemptOf(e: StepEvent): number | undefined {
+  if (e.name !== STEP_ATTEMPT_STARTED_EVENT) return undefined;
+  const attempt = (e.data as { attempt?: unknown } | undefined)?.attempt;
+  return typeof attempt === 'number' ? attempt : undefined;
+}
+
+/**
+ * A dispatched step's checkpoint after a worker announced `start` (see {@link StepStart}), or `null`
+ * when it changes nothing. The one definition of what a start records, so every store writes the
+ * same thing:
+ * - only a `pending` remote step with `start.stepId` is touched (a settled step keeps its result);
+ * - the first start of the row's current attempt (`attempts`) sets `startedAt` to the worker's start
+ *   and adds a `step.attempt.started` event for that attempt;
+ * - a later start of the same attempt means the attempt that started was interrupted before it
+ *   returned a result (its worker died, or the broker redelivered its job as stalled): `attempts`
+ *   goes up by one, `startedAt` becomes the new start, and the trail gets a `step.attempt.interrupted`
+ *   event for the old attempt and a `step.attempt.started` event for the new one;
+ * - a start already on the trail (the same notice delivered twice), or one of an older dispatch than
+ *   the row's (`start.attempt < attempts`), changes nothing.
+ * A re-dispatch by the engine (a retry, a lost dispatch's re-drive) bumps `attempts` itself, so the
+ * first start after it is that attempt's first.
+ */
+export function applyStepStart(cp: StepCheckpoint | null, start: StepStart): StepCheckpoint | null {
+  if (!cp || cp.kind !== 'remote' || cp.status !== 'pending' || cp.stepId !== start.stepId) {
+    return null;
+  }
+  // A start of an older dispatch (a job the engine already presumed lost and re-dispatched) is not
+  // the current attempt's: it says nothing about the attempt the row counts.
+  if (start.attempt < cp.attempts) return null;
+  // Events a codec stored encoded are not an array to append to: the start then records nothing.
+  if (cp.events != null && !Array.isArray(cp.events)) return null;
+  const events = cp.events ?? [];
+  const worker = start.worker;
+  if (
+    events.some(
+      (e) =>
+        startedAttemptOf(e) !== undefined &&
+        e.at === start.startedAt &&
+        (e.data as { worker?: unknown }).worker === worker,
+    )
+  ) {
+    return null;
+  }
+  const started = (attempt: number): StepEvent => ({
+    at: start.startedAt,
+    level: 'info',
+    name: STEP_ATTEMPT_STARTED_EVENT,
+    message: `attempt ${attempt} started${worker !== undefined ? ` on ${worker}` : ''}`,
+    data: worker !== undefined ? { attempt, worker } : { attempt },
+  });
+  const previous = [...events].reverse().find((e) => startedAttemptOf(e) === cp.attempts);
+  if (!previous) {
+    return {
+      ...cp,
+      startedAt: new Date(start.startedAt),
+      events: [...events, started(cp.attempts)],
+    };
+  }
+  const attempts = cp.attempts + 1;
+  const interrupted: StepEvent = {
+    at: start.startedAt,
+    level: 'warn',
+    name: STEP_ATTEMPT_INTERRUPTED_EVENT,
+    message: `attempt ${cp.attempts} (started ${new Date(previous.at).toISOString()}) was interrupted before it returned a result; the step started again as attempt ${attempts}`,
+    data: { attempt: cp.attempts, startedAt: previous.at },
+  };
+  return {
+    ...cp,
+    attempts,
+    startedAt: new Date(start.startedAt),
+    events: [...events, interrupted, started(attempts)],
   };
 }
 

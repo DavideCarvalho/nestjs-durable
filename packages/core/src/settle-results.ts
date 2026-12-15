@@ -1,3 +1,4 @@
+import { mergeSettledEvents } from './checkpoints';
 import type {
   StateStore,
   StepCheckpoint,
@@ -59,7 +60,7 @@ export async function settleResultsWithPlainCalls(
       status: r.status,
       output: r.status === 'completed' ? r.output : cp.output,
       error: r.error,
-      events: r.events ?? cp.events,
+      events: mergeSettledEvents(cp.events, r.events),
       startedAt: r.startedAt ?? cp.startedAt,
       finishedAt: r.finishedAt,
     });

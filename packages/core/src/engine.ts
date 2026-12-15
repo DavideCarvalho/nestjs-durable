@@ -9,7 +9,14 @@ import {
   childCompletionNeedsBuffer,
   unneededChildSignals,
 } from './buffered-child-signals';
-import { instantCheckpoint, lostStepEvent, stepCheckpoint } from './checkpoints';
+import {
+  applyStepStart,
+  instantCheckpoint,
+  isStepAttemptEvent,
+  lostStepEvent,
+  mergeSettledEvents,
+  stepCheckpoint,
+} from './checkpoints';
 import {
   CHILD_CANCELLED,
   type Completion,
@@ -115,6 +122,7 @@ import type {
   StepResult,
   StepResultSettlement,
   StepSettlement,
+  StepStart,
   StepUndo,
   Transport,
   UpdateResult,
@@ -1774,6 +1782,9 @@ export class WorkflowEngine {
         await this.completeRemoteDecision(decision);
       },
     );
+    // A worker announces each attempt of a step as it begins, so the step's checkpoint shows its
+    // current attempt's start while it runs, and an attempt cut short counts as one.
+    this.pool.onStepStart((start) => this.recordStepStart(start));
     // Step results come back to the instance holding the body parked on the step, where the
     // transport can route them (see WorkflowEngineDeps.routeReplies).
     if (this.routeReplies && this.sticky.enabled) {
@@ -7932,6 +7943,45 @@ export class WorkflowEngine {
   }
 
   /**
+   * Record that an attempt of a dispatched step began on a worker (see {@link StepStart} and
+   * {@link applyStepStart}): the step's `startedAt` becomes the attempt's start while it runs, and a
+   * second start of an attempt (its first worker died, or its job was redelivered as stalled) counts
+   * as a new attempt with an `interrupted` event on the trail. Observability only: a start that loses
+   * a race with the step's result, or any store error, records nothing and never fails the delivery.
+   */
+  private async recordStepStart(start: StepStart): Promise<void> {
+    try {
+      let cp: StepCheckpoint | null;
+      if (this.store.recordStepStart) {
+        cp = await this.store.recordStepStart(start);
+      } else {
+        cp = applyStepStart(await this.store.getCheckpoint(start.runId, start.seq), start);
+        if (!cp) return;
+        if (this.store.saveCheckpointIfPending) {
+          if (!(await this.store.saveCheckpointIfPending(cp))) return;
+        } else {
+          await this.store.saveCheckpoint(cp);
+        }
+      }
+      if (!cp) return;
+      // The trail events the start added, live: `step.started` already went out at dispatch.
+      const added = cp.events?.filter((e) => e.at === start.startedAt && isStepAttemptEvent(e));
+      for (const event of added ?? []) {
+        this.emit({
+          type: 'step.progress',
+          runId: cp.runId,
+          seq: cp.seq,
+          name: cp.name,
+          kind: 'remote',
+          event,
+        });
+      }
+    } catch {
+      // Best-effort: the result still settles the step, with its own start time.
+    }
+  }
+
+  /**
    * Announce a local step's body has begun and (when `trackStepStart`) checkpoint it as `running`,
    * so it's visible in flight rather than appearing only on completion. The checkpoint is a
    * placeholder overwritten by {@link completeStep}/{@link failStep}; it never short-circuits replay
@@ -11922,7 +11972,7 @@ export class WorkflowEngine {
         status: result.status,
         output: result.status === 'completed' ? result.output : cp.output,
         error: result.error,
-        events: result.events ?? cp.events,
+        events: mergeSettledEvents(cp.events, result.events),
         startedAt: result.startedAt ? new Date(result.startedAt) : cp.startedAt,
         finishedAt,
       };

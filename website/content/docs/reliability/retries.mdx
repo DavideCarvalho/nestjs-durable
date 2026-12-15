@@ -213,6 +213,17 @@ forever unless something re-dispatches it:
   (`step.lost` when the bound runs out). Alert on those to see a worker that is dying under you
   rather than steps that merely fail.
 
+  Each attempt is also visible while it runs. A worker announces an attempt as it begins (a
+  transport with `publishStepStart`, such as BullMQ), and the step's `pending` checkpoint records it:
+  `startedAt` becomes the attempt's start, and its trail gets an `info` `step.attempt.started` (with
+  `data: { attempt, worker }`). When the same dispatch starts a second time, because its first worker
+  died mid-step and BullMQ redelivered the stalled job to another one, the earlier attempt counts as
+  interrupted: `attempts` goes up by one, `startedAt` moves to the new start, and the trail gets a
+  `warn` `step.attempt.interrupted` (with `data: { attempt, startedAt }` of the attempt that died).
+  A step's own events land after that trail when its result settles it. Without these, a step whose
+  first attempt was killed by a deploy read as one attempt that waited in the queue until the
+  second one began.
+
 ```ts
 DurableModule.forRoot({
   // Longer than your longest remote step. A step that heartbeats renews its own lease, so this
