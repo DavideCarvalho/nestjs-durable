@@ -22,7 +22,7 @@ minimumReleaseAgeExclude:
   - '@dudousxd/*'
   - '@nestjs/authorization@1.0.0'
   - '@nestjs/idempotency@0.0.4'
-  - '@nestjs/locks@0.0.6'
+  - '@nestjs/locks@1.0.0'
   - '@nestjs/outbox@0.1.4'
   - '@nestjs/workflows@0.0.5'
 overrides:
