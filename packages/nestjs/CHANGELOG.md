@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable
 
+## 0.70.2
+
+### Patch Changes
+
+- [#502](https://github.com/DavideCarvalho/nestjs-durable/pull/502) [`10fb78f`](https://github.com/DavideCarvalho/nestjs-durable/commit/10fb78fb3bd37b6969d9ca96068b612572ef8276) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - Accept `@nestjs/locks` 1.0: the optional peer range is now `>=0.0.6 <0.1.0 || ^1.0.0`.
+
 ## 0.70.1
 
 ### Patch Changes
