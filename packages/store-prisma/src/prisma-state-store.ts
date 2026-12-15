@@ -1966,6 +1966,14 @@ function fromRawRow<T>(raw: Record<string, unknown>): T {
 type ColumnKind = 'text' | 'int' | 'bigint' | 'json' | 'date';
 
 /** The checkpoint columns a settle reads back: every one but `input`. */
+/**
+ * A settled step's `events` (see `mergeSettledEvents` in core): the stored ones followed by the
+ * result's, or the result's alone when either is not a JSON array (a codec stored them encoded), or
+ * the stored ones when the result carries none. The MySQL form binds the result's events three times.
+ */
+const PG_SETTLED_EVENTS = `CASE WHEN jsonb_typeof(c.events) = 'array' AND jsonb_typeof(v.events) = 'array' THEN c.events || v.events ELSE COALESCE(v.events, c.events) END`;
+const MYSQL_SETTLED_EVENTS = `CASE WHEN JSON_TYPE(c.events) = 'ARRAY' AND JSON_TYPE(CAST(? AS JSON)) = 'ARRAY' THEN JSON_MERGE_PRESERVE(c.events, CAST(? AS JSON)) ELSE COALESCE(CAST(? AS JSON), c.events) END`;
+
 const SETTLED_CHECKPOINT_COLUMNS =
   'run_id, seq, name, kind, step_id, status, output, error, events, attempts, worker_group, parallel_group, wake_at, enqueued_at, started_at, finished_at';
 
@@ -2170,10 +2178,12 @@ class PrismaRoundTrips {
       const done = s.status === 'completed';
       const at = (d: Date) => d.toISOString().replace('T', ' ').replace('Z', '');
       const wrote = await this.raw.$executeRawUnsafe(
-        `UPDATE ${this.t('durable_step_checkpoints')} c SET c.status = ?, c.output = ${done ? 'CAST(? AS JSON)' : 'c.output'}, c.error = CAST(? AS JSON), c.events = COALESCE(CAST(? AS JSON), c.events), c.started_at = COALESCE(?, c.started_at), c.finished_at = ?, c.wake_at = NULL WHERE c.run_id = ? AND c.seq = ? AND c.status = 'pending' AND ${finished}`,
+        `UPDATE ${this.t('durable_step_checkpoints')} c SET c.status = ?, c.output = ${done ? 'CAST(? AS JSON)' : 'c.output'}, c.error = CAST(? AS JSON), c.events = ${MYSQL_SETTLED_EVENTS}, c.started_at = COALESCE(?, c.started_at), c.finished_at = ?, c.wake_at = NULL WHERE c.run_id = ? AND c.seq = ? AND c.status = 'pending' AND ${finished}`,
         s.status,
         ...(done ? [jsonText(s.output)] : []),
         jsonText(s.error),
+        jsonText(s.events),
+        jsonText(s.events),
         jsonText(s.events),
         s.startedAt ? at(s.startedAt) : null,
         at(s.finishedAt),
@@ -2209,7 +2219,7 @@ class PrismaRoundTrips {
         return `(${p(1)}::text, ${p(2)}::integer, ${p(3)}::text, ${p(4)}::jsonb, ${p(5)}::jsonb, ${p(6)}::jsonb, (${p(7)}::timestamptz AT TIME ZONE 'UTC'), (${p(8)}::timestamptz AT TIME ZONE 'UTC'))`;
       });
       const settled = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
-        `UPDATE ${this.t('"durable_step_checkpoints"')} AS c SET status = v.status, output = CASE WHEN v.status = 'completed' THEN v.output ELSE c.output END, error = v.error, events = COALESCE(v.events, c.events), started_at = COALESCE(v.started_at, c.started_at), finished_at = v.finished_at, wake_at = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.run_id = v.run_id AND c.seq = v.seq AND c.status = 'pending' AND ${finished} RETURNING ${SETTLED_CHECKPOINT_COLUMNS.split(
+        `UPDATE ${this.t('"durable_step_checkpoints"')} AS c SET status = v.status, output = CASE WHEN v.status = 'completed' THEN v.output ELSE c.output END, error = v.error, events = ${PG_SETTLED_EVENTS}, started_at = COALESCE(v.started_at, c.started_at), finished_at = v.finished_at, wake_at = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.run_id = v.run_id AND c.seq = v.seq AND c.status = 'pending' AND ${finished} RETURNING ${SETTLED_CHECKPOINT_COLUMNS.split(
           ', ',
         )
           .map((col) => `c.${col}`)

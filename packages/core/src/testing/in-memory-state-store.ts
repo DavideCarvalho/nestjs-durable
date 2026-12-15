@@ -1,3 +1,4 @@
+import { applyStepStart, mergeSettledEvents } from '../checkpoints';
 import { parseDuration } from '../duration';
 import {
   type CheckpointQuery,
@@ -18,6 +19,7 @@ import {
   type StepCheckpoint,
   type StepResultSettlement,
   type StepSettlement,
+  type StepStart,
   TERMINAL_RUN_STATUSES,
   type WorkflowRun,
 } from '../interfaces';
@@ -290,6 +292,7 @@ export class InMemoryStateStore implements StateStore {
     results: StepResultSettlement[],
   ) => Promise<(StepCheckpoint | null)[]>;
   readonly insertCheckpointIfAbsent?: (checkpoint: StepCheckpoint) => Promise<boolean>;
+  readonly recordStepStart?: (start: StepStart) => Promise<StepCheckpoint | null>;
   readonly tryLockRunAndGet?: (
     runId: string,
     owner: string,
@@ -311,6 +314,7 @@ export class InMemoryStateStore implements StateStore {
     if (on) {
       this.settleResultsIfPending = (results) => this.settleResultsFallback(results);
       this.insertCheckpointIfAbsent = (cp) => this.insertIfAbsentFallback(cp);
+      this.recordStepStart = (start) => this.recordStartFallback(start);
       this.tryLockRunAndGet = (runId, owner, until, now) =>
         this.lockAndGetFallback(runId, owner, until, now);
       this.claimPendingRuns = async (limit, owner, until, now, namespace) => {
@@ -354,7 +358,7 @@ export class InMemoryStateStore implements StateStore {
         status: r.status,
         output: r.status === 'completed' ? r.output : cp.output,
         error: r.error,
-        events: r.events ?? cp.events,
+        events: mergeSettledEvents(cp.events, r.events),
         startedAt: r.startedAt ?? cp.startedAt,
         finishedAt: r.finishedAt,
       });
@@ -368,6 +372,12 @@ export class InMemoryStateStore implements StateStore {
       out[at[k] as number] = { ...cp, ...settlement, wakeAt: undefined };
     });
     return out;
+  }
+
+  private async recordStartFallback(start: StepStart): Promise<StepCheckpoint | null> {
+    const next = applyStepStart(await this.getCheckpoint(start.runId, start.seq), start);
+    if (next) await this.saveCheckpoint(next);
+    return next;
   }
 
   private async insertIfAbsentFallback(checkpoint: StepCheckpoint): Promise<boolean> {

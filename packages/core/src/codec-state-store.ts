@@ -19,6 +19,7 @@ import type {
   StepCheckpoint,
   StepResultSettlement,
   StepSettlement,
+  StepStart,
   WorkflowRun,
 } from './interfaces';
 
@@ -128,6 +129,10 @@ export class CodecStateStore implements StateStore {
   ) => Promise<(StepCheckpoint | null)[]>;
   /** Encodes like {@link saveCheckpoint}. Bound only when the inner store has it. */
   readonly insertCheckpointIfAbsent?: (checkpoint: StepCheckpoint) => Promise<boolean>;
+  /** Decodes the row read back. Bound only when the inner store has it and step `events` are stored
+   *  in the clear (the inner store appends to them); under `'extended'` coverage the engine's
+   *  read-apply-write fallback runs through this wrapper's decoding reads and encoding writes. */
+  readonly recordStepStart?: (start: StepStart) => Promise<StepCheckpoint | null>;
   /** Decodes each run claimed. Bound only when the inner store has it. */
   readonly claimPendingRuns?: (
     limit: number,
@@ -284,6 +289,9 @@ export class CodecStateStore implements StateStore {
             results.map((r) => this.encSettlement(r)),
           )
         ).map((cp) => this.decCp(cp));
+    const recordStart = inner.recordStepStart;
+    if (recordStart && !this.extended)
+      this.recordStepStart = async (start) => this.decCp(await recordStart.call(inner, start));
     const insertIfAbsent = inner.insertCheckpointIfAbsent;
     if (insertIfAbsent)
       this.insertCheckpointIfAbsent = (cp) => insertIfAbsent.call(inner, this.encCp(cp));

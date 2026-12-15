@@ -23,6 +23,11 @@ export * from './run-detail-summary';
 export * from './run-detail-store';
 export * from './run-waiting';
 export { parentRunIdOf } from './fan-join';
+export {
+  applyStepStart,
+  STEP_ATTEMPT_INTERRUPTED_EVENT,
+  STEP_ATTEMPT_STARTED_EVENT,
+} from './checkpoints';
 export * from './codec-state-store';
 export * from './concurrency';
 export * from './events';

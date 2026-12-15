@@ -232,7 +232,10 @@ export interface StepSettlement {
 /**
  * A step's result as {@link StateStore.settleResultsIfPending} writes it onto the step's `pending`
  * checkpoint. Unlike a {@link StepSettlement}, what the result does not carry keeps the stored value:
- * `output` is written only for a `completed` result, `events` and `startedAt` only when present.
+ * `output` is written only for a `completed` result, `startedAt` only when present, and `events` are
+ * added after the stored ones (the trail the engine recorded while the step ran: its attempts'
+ * starts, a lost dispatch's re-drive), replacing them only when either side is not an array (see
+ * `mergeSettledEvents`).
  */
 export interface StepResultSettlement {
   runId: string;
@@ -550,6 +553,20 @@ export interface StateStore {
    * Optional: a store that omits it gets a {@link getCheckpoint} before the {@link saveCheckpoint}.
    */
   insertCheckpointIfAbsent?(checkpoint: StepCheckpoint): Promise<boolean>;
+  /**
+   * Record that an attempt of a dispatched step began executing on a worker (see {@link StepStart}),
+   * atomically on the row at `(start.runId, start.seq)`, and resolve the row as written; `null` when
+   * it wrote nothing. What it writes is {@link applyStepStart}'s result for the stored row: nothing
+   * unless the row is a `pending` remote step with `start.stepId`; for the first start of the row's
+   * current attempt, its `startedAt` and a `step.attempt.started` event; for a later start (the
+   * attempt was interrupted: its worker died, or the broker redelivered it), `attempts + 1`, the new
+   * `startedAt`, a `step.attempt.interrupted` event and a `step.attempt.started` one. Every other
+   * column keeps its stored value, and a start already recorded writes nothing.
+   *
+   * Optional: a store that omits it gets {@link getCheckpoint}, {@link applyStepStart} and
+   * {@link saveCheckpointIfPending} (or {@link saveCheckpoint}).
+   */
+  recordStepStart?(start: StepStart): Promise<StepCheckpoint | null>;
 
   /** Used by recovery on boot to find runs to resume (crashed, left `running`). */
   listIncompleteRuns(namespace?: string): Promise<WorkflowRun[]>;
@@ -1734,6 +1751,24 @@ export interface StepResult {
   events?: StepEvent[] | undefined;
 }
 
+/**
+ * worker -> engine: an attempt of a dispatched step began executing. A worker announces it just
+ * before it runs the step's handler, so the step's checkpoint shows when its current attempt started
+ * while it runs, and a second start of the same dispatch (the first worker died mid-step, or a broker
+ * redelivered its job as stalled) counts as a new attempt instead of leaving no trace.
+ */
+export interface StepStart {
+  runId: string;
+  seq: number;
+  stepId: string;
+  /** Epoch ms the worker picked the task up: the same value its {@link StepResult.startedAt} carries. */
+  startedAt: number;
+  /** The dispatch this attempt runs: {@link RemoteTask.attempt}. */
+  attempt: number;
+  /** The worker process that started it, when the transport knows one. */
+  worker?: string | undefined;
+}
+
 export interface Heartbeat {
   runId: string;
   seq: number;
@@ -2151,6 +2186,15 @@ export interface Transport {
    * gets tasks without `replyTo`, and every result comes back on the shared results.
    */
   consumeRepliesFor?(replyTo: string): void;
+  /**
+   * worker → engine: an attempt of a step began executing ({@link StepStart}). Point-to-point, like
+   * {@link dispatchStepEvent}: one engine instance records each start. A worker calls it before it
+   * runs the handler; a failure to announce never stops the step. Optional, with
+   * {@link onStepStart}: without them a step's start is recorded only when its result lands.
+   */
+  publishStepStart?(start: StepStart): Promise<void>;
+  /** engine ← worker: consume {@link StepStart}s. Pair with {@link publishStepStart}. */
+  onStepStart?(handler: (start: StepStart) => Promise<void>): void;
   /** worker → engine: liveness signal for an in-flight long step. */
   onHeartbeat(handler: (beat: Heartbeat) => Promise<void>): void;
   /** Release the transport's resources (broker workers, queues, connections) for a clean shutdown.

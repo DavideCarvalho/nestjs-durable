@@ -1424,6 +1424,22 @@ export class TypeOrmStateStore implements StateStore {
   }
 }
 
+/**
+ * A settled step's `events` column (see `mergeSettledEvents` in core): the stored events followed by
+ * the result's, or the result's alone when either is not a JSON array (a codec stored them encoded),
+ * or the stored ones when the result carries none. `column` is the qualified column and `type` its
+ * declared type (json, jsonb or text: the concatenation goes through jsonb and back). The result's
+ * events are `v.events`.
+ */
+function pgSettledEvents(column: string, type: string): string {
+  return `CASE WHEN left(${column}::text, 1) = '[' AND left(v.events::text, 1) = '[' THEN (${column}::jsonb || v.events::jsonb)::${type} ELSE COALESCE(v.events, ${column}) END`;
+}
+
+/** {@link pgSettledEvents} for MySQL, where the result's events are bound four times (four `?`). */
+function mysqlSettledEvents(column: string): string {
+  return `CASE WHEN JSON_VALID(${column}) AND JSON_TYPE(${column}) = 'ARRAY' AND JSON_VALID(?) AND JSON_TYPE(?) = 'ARRAY' THEN JSON_MERGE_PRESERVE(${column}, ?) ELSE COALESCE(?, ${column}) END`;
+}
+
 function toRunEntity(run: WorkflowRun): WorkflowRunEntity {
   return {
     id: run.id,
@@ -1908,7 +1924,7 @@ class TypeOrmRoundTrips {
         .join(', ');
       const settled = this.rows(
         await this.ds.query(
-          `UPDATE ${this.table(k)} AS c SET ${c('status')} = v.status, ${c('output')} = CASE WHEN v.status = 'completed' THEN v.output ELSE c.${c('output')} END, ${c('error')} = v.error, ${c('events')} = COALESCE(v.events, c.${c('events')}), ${c('startedAt')} = COALESCE(v.started_at, c.${c('startedAt')}), ${c('finishedAt')} = v.finished_at, ${c('wakeAt')} = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.${c('runId')} = v.run_id AND c.${c('seq')} = v.seq AND c.${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = c.${c('runId')} AND r.${this.c(r, 'status')} IN ('cancelled', 'completed')) RETURNING ${returning}`,
+          `UPDATE ${this.table(k)} AS c SET ${c('status')} = v.status, ${c('output')} = CASE WHEN v.status = 'completed' THEN v.output ELSE c.${c('output')} END, ${c('error')} = v.error, ${c('events')} = ${pgSettledEvents(`c.${c('events')}`, type('events'))}, ${c('startedAt')} = COALESCE(v.started_at, c.${c('startedAt')}), ${c('finishedAt')} = v.finished_at, ${c('wakeAt')} = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.${c('runId')} = v.run_id AND c.${c('seq')} = v.seq AND c.${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = c.${c('runId')} AND r.${this.c(r, 'status')} IN ('cancelled', 'completed')) RETURNING ${returning}`,
           values,
         ),
       );
@@ -1933,12 +1949,12 @@ class TypeOrmRoundTrips {
     const c = (prop: string) => `c.${this.c(k, prop)}`;
     const done = s.status === 'completed';
     const result = (await this.ds.query(
-      `UPDATE ${this.table(k)} AS c SET ${c('status')} = ?, ${c('output')} = ${done ? '?' : c('output')}, ${c('error')} = ?, ${c('events')} = COALESCE(?, ${c('events')}), ${c('startedAt')} = COALESCE(?, ${c('startedAt')}), ${c('finishedAt')} = ?, ${c('wakeAt')} = NULL WHERE ${c('runId')} = ? AND ${c('seq')} = ? AND ${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = ${c('runId')} AND r.${this.c(r, 'status')} IN ('cancelled', 'completed'))`,
+      `UPDATE ${this.table(k)} AS c SET ${c('status')} = ?, ${c('output')} = ${done ? '?' : c('output')}, ${c('error')} = ?, ${c('events')} = ${mysqlSettledEvents(c('events'))}, ${c('startedAt')} = COALESCE(?, ${c('startedAt')}), ${c('finishedAt')} = ?, ${c('wakeAt')} = NULL WHERE ${c('runId')} = ? AND ${c('seq')} = ? AND ${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = ${c('runId')} AND r.${this.c(r, 'status')} IN ('cancelled', 'completed'))`,
       [
         s.status,
         ...(done ? [this.bind(k, 'output', s.output)] : []),
         this.bind(k, 'error', s.error),
-        this.bind(k, 'events', s.events),
+        ...Array.from({ length: 4 }, () => this.bind(k, 'events', s.events)),
         this.bind(k, 'startedAt', s.startedAt),
         this.bind(k, 'finishedAt', s.finishedAt),
         s.runId,

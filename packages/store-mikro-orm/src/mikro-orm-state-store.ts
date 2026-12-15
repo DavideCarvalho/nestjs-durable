@@ -1600,6 +1600,22 @@ export class MikroOrmStateStore implements StateStore {
   }
 }
 
+/**
+ * A settled step's `events` column (see `mergeSettledEvents` in core): the stored events followed by
+ * the result's, or the result's alone when either is not a JSON array (a codec stored them encoded),
+ * or the stored ones when the result carries none. `column` is the qualified column and `type` its
+ * declared type (json, jsonb or text: the concatenation goes through jsonb and back). The result's
+ * events are `v.events`.
+ */
+function pgSettledEvents(column: string, type: string): string {
+  return `CASE WHEN left(${column}::text, 1) = '[' AND left(v.events::text, 1) = '[' THEN (${column}::jsonb || v.events::jsonb)::${type} ELSE COALESCE(v.events, ${column}) END`;
+}
+
+/** {@link pgSettledEvents} for MySQL, where the result's events are bound four times (four `?`). */
+function mysqlSettledEvents(column: string): string {
+  return `CASE WHEN JSON_VALID(${column}) AND JSON_TYPE(${column}) = 'ARRAY' AND JSON_VALID(?) AND JSON_TYPE(?) = 'ARRAY' THEN JSON_MERGE_PRESERVE(${column}, ?) ELSE COALESCE(?, ${column}) END`;
+}
+
 /** The `nativeUpdate` data for a run patch: only the patched fields; a cleared one is written NULL. */
 function runUpdateData(patch: Partial<WorkflowRun>): Record<string, unknown> {
   const data: Record<string, unknown> = {};
@@ -2118,12 +2134,12 @@ class MikroOrmRoundTrips {
         const wrote = this.affected(
           await this.run(
             em,
-            `UPDATE ${this.table(em, K)} c SET c.${c('status')} = ?, c.${c('output')} = ${done ? '?' : `c.${c('output')}`}, c.${c('error')} = ?, c.${c('events')} = COALESCE(?, c.${c('events')}), c.${c('startedAt')} = COALESCE(?, c.${c('startedAt')}), c.${c('finishedAt')} = ?, c.${c('wakeAt')} = NULL WHERE c.${c('runId')} = ? AND c.${c('seq')} = ? AND c.${c('status')} = 'pending' AND ${finished}`,
+            `UPDATE ${this.table(em, K)} c SET c.${c('status')} = ?, c.${c('output')} = ${done ? '?' : `c.${c('output')}`}, c.${c('error')} = ?, c.${c('events')} = ${mysqlSettledEvents(`c.${c('events')}`)}, c.${c('startedAt')} = COALESCE(?, c.${c('startedAt')}), c.${c('finishedAt')} = ?, c.${c('wakeAt')} = NULL WHERE c.${c('runId')} = ? AND c.${c('seq')} = ? AND c.${c('status')} = 'pending' AND ${finished}`,
             [
               s.status,
               ...(done ? [this.bind(em, K, 'output', s.output)] : []),
               this.bind(em, K, 'error', s.error),
-              this.bind(em, K, 'events', s.events),
+              ...Array.from({ length: 4 }, () => this.bind(em, K, 'events', s.events)),
               this.bind(em, K, 'startedAt', s.startedAt),
               this.bind(em, K, 'finishedAt', s.finishedAt),
               s.runId,
@@ -2177,7 +2193,7 @@ class MikroOrmRoundTrips {
       const settled = this.rows(
         await this.run(
           em,
-          `UPDATE ${this.table(em, K)} AS c SET ${c('status')} = v.status, ${c('output')} = CASE WHEN v.status = 'completed' THEN v.output ELSE c.${c('output')} END, ${c('error')} = v.error, ${c('events')} = COALESCE(v.events, c.${c('events')}), ${c('startedAt')} = COALESCE(v.started_at, c.${c('startedAt')}), ${c('finishedAt')} = v.finished_at, ${c('wakeAt')} = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.${c('runId')} = v.run_id AND c.${c('seq')} = v.seq AND c.${c('status')} = 'pending' AND ${finished} RETURNING ${this.settledColumns(em, 'c.')}`,
+          `UPDATE ${this.table(em, K)} AS c SET ${c('status')} = v.status, ${c('output')} = CASE WHEN v.status = 'completed' THEN v.output ELSE c.${c('output')} END, ${c('error')} = v.error, ${c('events')} = ${pgSettledEvents(`c.${c('events')}`, types.get('events') as string)}, ${c('startedAt')} = COALESCE(v.started_at, c.${c('startedAt')}), ${c('finishedAt')} = v.finished_at, ${c('wakeAt')} = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.${c('runId')} = v.run_id AND c.${c('seq')} = v.seq AND c.${c('status')} = 'pending' AND ${finished} RETURNING ${this.settledColumns(em, 'c.')}`,
           params,
         ),
       );

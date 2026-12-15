@@ -4,6 +4,7 @@ import type {
   Heartbeat,
   RemoteTask,
   StepResult,
+  StepStart,
   Transport,
   WorkflowStepEvent,
 } from '../interfaces';
@@ -20,6 +21,7 @@ export class InMemoryTransport implements Transport, ControlPlane {
   private resultHandler?: (result: StepResult) => Promise<void>;
   private heartbeatHandler?: (beat: Heartbeat) => Promise<void>;
   private stepEventHandler?: (event: WorkflowStepEvent) => Promise<void>;
+  private stepStartHandler?: (start: StepStart) => Promise<void>;
   private readonly controlHandlers = new Set<(msg: ControlMessage) => void>();
 
   /** Register a fake worker handler for a step name. */
@@ -29,7 +31,9 @@ export class InMemoryTransport implements Transport, ControlPlane {
 
   async dispatch(task: RemoteTask): Promise<void> {
     if (!this.resultHandler) throw new Error('no result handler registered');
-    const result = await runStepHandler(task, this.handlers.get(task.name));
+    const result = await runStepHandler(task, this.handlers.get(task.name), (start) =>
+      this.publishStepStart(start),
+    );
     // Deliver the result ASYNCHRONOUSLY, not inline: a durable `ctx.call` suspends the run right
     // after dispatch, so the result must land AFTER that unwinds (else the resume re-enters
     // mid-suspend). Real brokers are async; this mirrors them.
@@ -49,6 +53,15 @@ export class InMemoryTransport implements Transport, ControlPlane {
   /** Test hook: deliver a liveness heartbeat to the engine, as a real broker would on its channel. */
   async emitHeartbeat(beat: Heartbeat): Promise<void> {
     await this.heartbeatHandler?.(beat);
+  }
+
+  /** A step attempt's start: delivered to the engine's handler before the step's handler runs. */
+  async publishStepStart(start: StepStart): Promise<void> {
+    await this.stepStartHandler?.(start);
+  }
+
+  onStepStart(handler: (start: StepStart) => Promise<void>): void {
+    this.stepStartHandler = handler;
   }
 
   /** Workflow step lifecycle: deliver to the engine's handler (async, mirroring a real broker). */

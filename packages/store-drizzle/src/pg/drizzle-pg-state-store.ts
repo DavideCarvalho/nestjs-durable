@@ -26,9 +26,11 @@ import {
   type StepEvent,
   type StepResultSettlement,
   type StepSettlement,
+  type StepStart,
   type StoreTransaction,
   TERMINAL_RUN_STATUSES,
   type WorkflowRun,
+  applyStepStart,
   attributePredicateOperands,
   axisIsRunColumn,
   clearTerminalSingletonAdmission,
@@ -648,6 +650,30 @@ export class DrizzlePgStateStore implements StateStore {
       }
     });
     return wrote;
+  }
+
+  async recordStepStart(start: StepStart): Promise<StepCheckpoint | null> {
+    // The row is locked while the start is applied, so two starts of one step (a stalled job's
+    // redelivery racing its first worker's notice) each see the other's write and count once.
+    return this.db.transaction(async (tx) => {
+      const where = and(
+        eq(this.t.stepCheckpoints.runId, start.runId),
+        eq(this.t.stepCheckpoints.seq, start.seq),
+      );
+      const rows = await tx
+        .select()
+        .from(this.t.stepCheckpoints)
+        .where(where)
+        .limit(1)
+        .for('update');
+      const next = applyStepStart(rows[0] ? fromCheckpointRow(rows[0]) : null, start);
+      if (!next) return null;
+      await tx
+        .update(this.t.stepCheckpoints)
+        .set({ attempts: next.attempts, startedAt: next.startedAt, events: next.events ?? null })
+        .where(where);
+      return next;
+    });
   }
 
   async settleResultsIfPending(
@@ -1729,7 +1755,7 @@ function buildHotStatements(schema: string | undefined) {
       const p = (k: number) => `$${r * 8 + k}`;
       return `(${p(1)}::text, ${p(2)}::integer, ${p(3)}::text, ${p(4)}::jsonb, ${p(5)}::jsonb, ${p(6)}::jsonb, ${p(7)}::timestamptz, ${p(8)}::timestamptz)`;
     });
-    text = `UPDATE ${T_CPS} AS c SET status = v.status, output = CASE WHEN v.status = 'completed' THEN v.output ELSE c.output END, error = v.error, events = COALESCE(v.events, c.events), started_at = COALESCE(v.started_at, c.started_at), finished_at = v.finished_at, wake_at = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.run_id = v.run_id AND c.seq = v.seq AND c.status = 'pending' AND NOT EXISTS (SELECT 1 FROM ${T_RUNS} AS r WHERE r.id = c.run_id AND r.status IN ('cancelled', 'completed')) RETURNING ${CPS_NO_INPUT.columns.map(([, c]) => `c.${quote(c.name)}`).join(', ')}`;
+    text = `UPDATE ${T_CPS} AS c SET status = v.status, output = CASE WHEN v.status = 'completed' THEN v.output ELSE c.output END, error = v.error, events = ${SETTLED_EVENTS_SQL}, started_at = COALESCE(v.started_at, c.started_at), finished_at = v.finished_at, wake_at = NULL FROM (VALUES ${rows.join(', ')}) AS v(run_id, seq, status, output, error, events, started_at, finished_at) WHERE c.run_id = v.run_id AND c.seq = v.seq AND c.status = 'pending' AND NOT EXISTS (SELECT 1 FROM ${T_RUNS} AS r WHERE r.id = c.run_id AND r.status IN ('cancelled', 'completed')) RETURNING ${CPS_NO_INPUT.columns.map(([, c]) => `c.${quote(c.name)}`).join(', ')}`;
     settleTexts.set(n, text);
     return text;
   };
@@ -1809,6 +1835,13 @@ function settleResultValues(r: StepResultSettlement): unknown[] {
     r.finishedAt.toISOString(),
   ];
 }
+
+/**
+ * A settled step's `events`: the stored ones (what the engine recorded while the step ran) followed
+ * by the result's, or the result's alone when either side is not a JSON array (a codec stored them
+ * encoded), or the stored ones when the result carries none. See `mergeSettledEvents` in core.
+ */
+const SETTLED_EVENTS_SQL = `CASE WHEN jsonb_typeof(c.events) = 'array' AND jsonb_typeof(v.events) = 'array' THEN c.events || v.events ELSE COALESCE(v.events, c.events) END`;
 
 const rowKey = (cp: { runId: string; seq: number }): string => `${cp.seq}:${cp.runId}`;
 
@@ -1915,7 +1948,7 @@ function settleResultsFrom(t: StoreTables, results: StepResultSettlement[]): SQL
     status = v.status,
     output = CASE WHEN v.status = 'completed' THEN v.output ELSE c.output END,
     error = v.error,
-    events = COALESCE(v.events, c.events),
+    events = ${sql.raw(SETTLED_EVENTS_SQL)},
     started_at = COALESCE(v.started_at, c.started_at),
     finished_at = v.finished_at,
     wake_at = NULL
