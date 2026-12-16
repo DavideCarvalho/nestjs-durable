@@ -1,10 +1,10 @@
 import {
   InMemoryStateStore,
   type RemoteTask,
+  runStepHandler,
   STEP_ATTEMPT_INTERRUPTED_EVENT,
   STEP_ATTEMPT_STARTED_EVENT,
   WorkflowEngine,
-  runStepHandler,
 } from '@dudousxd/nestjs-durable-core';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { Queue, Worker } from 'bullmq';

@@ -10,6 +10,7 @@ export {
   readMemoryLimitBytes,
   resolveConcurrency,
 } from './adaptive-concurrency';
+export type { GatherFailure } from './errors';
 export {
   Cancelled,
   ContinuedAsNew,
@@ -17,34 +18,26 @@ export {
   NondeterminismError,
   StepFailed,
   Suspend,
+  toError,
   UnsupportedByControlPlane,
   UnsupportedOnThinWorker,
   WorkflowError,
-  toError,
 } from './errors';
-export type { GatherFailure } from './errors';
 export type {
   RedisConnection,
-  RunRedisWorkerOptions,
   RunnerDeps,
   RunningWorker,
+  RunRedisWorkerOptions,
   StartRunDeps,
   StartRunOptions,
 } from './redis-runner';
 export { runRedisWorker, startRun } from './redis-runner';
-export {
-  encodeInstanceRecord,
-  type RegistryFieldEntry,
-  RegistryWriter,
-  type WorkerRegistryWriteOptions,
-  workerInstancesKey,
-} from './worker-registry';
 export { normalizeRedisConnection, redisUrlToOptions } from './redis-url';
-export type { HandleTaskOptions, HandledTask } from './runner-core';
+export type { HandledTask, HandleTaskOptions } from './runner-core';
 export {
+  controlChannel,
   DEFAULT_PREFIX,
   DurableWorkerRuntime,
-  controlChannel,
   decisionsName,
   effectivePrefixOf,
   isWorkflowTask,
@@ -56,6 +49,13 @@ export {
 } from './runner-core';
 export type { StepHandler } from './step-worker';
 export { StepWorker } from './step-worker';
+export {
+  encodeInstanceRecord,
+  type RegistryFieldEntry,
+  RegistryWriter,
+  type WorkerRegistryWriteOptions,
+  workerInstancesKey,
+} from './worker-registry';
 export type {
   GatherMode,
   StepBody,

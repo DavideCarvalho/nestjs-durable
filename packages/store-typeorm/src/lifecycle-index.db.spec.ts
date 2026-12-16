@@ -4,10 +4,10 @@ import { DataSource } from 'typeorm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ENTITIES } from './entities';
 import {
+  ensurePgLifecyclePendingIndex,
   LIFECYCLE_PENDING_INDEX,
   LIFECYCLE_PENDING_LIKE,
   LIFECYCLE_PENDING_TAG,
-  ensurePgLifecyclePendingIndex,
 } from './lifecycle-index';
 import { TypeOrmStateStore } from './typeorm-state-store';
 

@@ -1,9 +1,9 @@
 import {
   DURABLE_OPTIONS_CANONICAL,
+  parseDuration,
   STATE_STORE_CANONICAL,
   type StateStore,
   TERMINAL_RUN_STATUSES,
-  parseDuration,
 } from '@dudousxd/nestjs-durable-core';
 import {
   Inject,

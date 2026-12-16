@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type Context, type SpanContext, TraceFlags, context, trace } from '@opentelemetry/api';
+import { type Context, context, type SpanContext, TraceFlags, trace } from '@opentelemetry/api';
 
 /**
  * The trace a run's spans hang under, DERIVED FROM THE RUN ID rather than held as a live root span.

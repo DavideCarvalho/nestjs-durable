@@ -1,4 +1,4 @@
-import type { RunRedisWorkerOptions, RunningWorker } from '@dudousxd/durable-worker';
+import type { RunningWorker, RunRedisWorkerOptions } from '@dudousxd/durable-worker';
 import {
   ANNOUNCED_SCHEDULE_TAG,
   DurableWorkflow,
@@ -13,8 +13,8 @@ import {
 } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { Workflow } from './decorators';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 
 @Workflow({ name: 'tenant-digest', version: '1' })
 class DigestWorkflow extends DurableWorkflow {

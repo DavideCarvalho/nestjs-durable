@@ -7,7 +7,7 @@ import { runStateStoreContract } from '@dudousxd/nestjs-durable-testing';
 import { DataSource, type Logger } from 'typeorm';
 import { makeTypeOrmStoreFactory } from './conformance';
 import { ENTITIES } from './entities';
-import { JSON_BLOB_COLUMNS, buildWidenStatements, jsonBlobColumnType } from './schema';
+import { buildWidenStatements, JSON_BLOB_COLUMNS, jsonBlobColumnType } from './schema';
 import { TypeOrmStateStore } from './typeorm-state-store';
 
 // The SHARED cross-store behavioral contract, run here against SQLite (default `pnpm test`). The same

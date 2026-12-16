@@ -7,10 +7,10 @@ import {
 } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { Type } from 'class-transformer';
-import { IsDate, IsInt, IsString } from 'class-validator';
+import { IsDate, IsString } from 'class-validator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { Workflow, getWorkflowMeta } from './decorators';
+import { getWorkflowMeta, Workflow } from './decorators';
 import { DurableModule } from './durable.module';
 import { registerOnRuntime } from './runtime-registration';
 import { WorkflowService } from './workflow.service';

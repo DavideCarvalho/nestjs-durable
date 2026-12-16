@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   CURRENT_PROTOCOL_VERSION,
-  LEGACY_V1_CAPABILITIES,
-  LEGACY_V1_PROTOCOL,
-  type RawWorkerDescriptor,
-  type WorkerDescriptor,
-  type WorkflowRegistration,
   describeWorker,
   descriptorHash,
   heartbeatStatus,
   isLegacyDescriptor,
+  LEGACY_V1_CAPABILITIES,
+  LEGACY_V1_PROTOCOL,
   normalizeDescriptor,
+  type RawWorkerDescriptor,
+  type WorkerDescriptor,
+  type WorkflowRegistration,
 } from './descriptor';
 
 /** A fully-specified modern descriptor. */

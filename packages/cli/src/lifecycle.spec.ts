@@ -1,7 +1,7 @@
 import {
   InMemoryStateStore,
-  WorkflowEngine,
   runCompletedEvent,
+  WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
 import { republishLifecycle, republishTarget } from './lifecycle';
 

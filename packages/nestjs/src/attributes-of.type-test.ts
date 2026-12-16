@@ -13,7 +13,7 @@ import type {
   WorkflowCtx,
 } from '@dudousxd/nestjs-durable-core';
 import { z } from 'zod';
-import { type WorkflowAttributesOf, attributesOf } from './attributes-of';
+import { attributesOf, type WorkflowAttributesOf } from './attributes-of';
 import { Workflow } from './decorators';
 
 const orderAttrs = z.object({

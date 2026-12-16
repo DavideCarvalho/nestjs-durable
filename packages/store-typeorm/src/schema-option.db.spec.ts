@@ -1,7 +1,7 @@
 import {
+  runStateStoreContract,
   type StateStoreContext,
   StateStoreUnavailableError,
-  runStateStoreContract,
 } from '@dudousxd/nestjs-durable-testing';
 import { MySqlContainer, type StartedMySqlContainer } from '@testcontainers/mysql';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';

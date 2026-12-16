@@ -1,8 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { Redis } from 'ioredis';
-import { vi } from 'vitest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RedisAdmissionBackend } from './redis-admission-backend';
 
 /**

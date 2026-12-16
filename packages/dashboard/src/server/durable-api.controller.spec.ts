@@ -14,8 +14,8 @@ import { BadRequestException, NotImplementedException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { DashboardService } from './dashboard.service.js';
 import { DurableApiController } from './durable-api.controller.js';
-import { RUN_QUERY_ADAPTER, RunQueryAdapter } from './run-query.adapter.js';
 import { RunFilter } from './run.filter.js';
+import { RUN_QUERY_ADAPTER, RunQueryAdapter } from './run-query.adapter.js';
 
 type Query = Record<string, unknown>;
 

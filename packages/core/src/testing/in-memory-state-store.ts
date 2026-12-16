@@ -1,5 +1,6 @@
 import { applyStepStart, mergeSettledEvents } from '../checkpoints';
 import { parseDuration } from '../duration';
+import type { AttributeFilter, BufferedSignalRow, OwnedLeaseReclaim } from '../interfaces';
 import {
   type CheckpointQuery,
   type CheckpointStat,
@@ -23,15 +24,14 @@ import {
   TERMINAL_RUN_STATUSES,
   type WorkflowRun,
 } from '../interfaces';
-import type { AttributeFilter, BufferedSignalRow, OwnedLeaseReclaim } from '../interfaces';
 import { LIFECYCLE_REGISTRY_WORKFLOW, retentionKeeps } from '../lifecycle-events';
 import { checkpointStatsOf, queryCheckpointsOf } from '../run-detail-store';
 import { mergeRunFacetRows } from '../run-facets';
 import { RUN_VALUE_FACET_SCAN, runValueFacetsFromRuns } from '../run-value-facets';
 import {
-  type RunAttributeRow,
   attributePredicateOperands,
   normalizeAttributeRows,
+  type RunAttributeRow,
 } from '../search-attributes';
 import {
   singletonAdmissionDenialPatch,

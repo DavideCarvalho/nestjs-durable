@@ -16,7 +16,7 @@ import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DurableModule, type DurableModuleOptions } from './durable.module';
 // Imported from the package's public entry: the facade must expose the tenant-auth helpers.
-import { type TenantVerifier, hmacTenantVerifier, signTenantToken } from './index';
+import { hmacTenantVerifier, signTenantToken, type TenantVerifier } from './index';
 import { ProxyRunGateway, RunGatewayError } from './proxy-run-gateway';
 import { RunRequestResponder, type RunRequestTransport } from './run-request-responder';
 import { StoreRunGateway } from './store-run-gateway';

@@ -13,8 +13,8 @@ import { Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { Step, Workflow } from './decorators';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule, type DurableModuleOptions } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { IN_APP_RUN_REDIS_WORKER, type RunRedisWorkerFn } from './in-app-worker';
 
 // `concurrencyByHandler` on `DurableModule.forRoot` reaches the BullMQ Worker of each named queue,

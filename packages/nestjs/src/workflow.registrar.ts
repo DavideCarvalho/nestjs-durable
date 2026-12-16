@@ -1,15 +1,14 @@
 import {
+  bindWorkflowClass,
   DURABLE_OPTIONS_CANONICAL,
   RemoteWorkflowExecutor,
   STATE_STORE_CANONICAL,
   type StateStore,
+  sanitizeQueueToken,
+  tenantGroup,
   type WorkflowCtx,
   WorkflowEngine,
   type WorkflowRun,
-  bindWorkflowClass,
-  parseDuration,
-  sanitizeQueueToken,
-  tenantGroup,
   workflowName,
 } from '@dudousxd/nestjs-durable-core';
 import {
@@ -20,13 +19,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner } from '@nestjs/core';
-import {
-  type WorkflowMeta,
-  eventBatchOf,
-  getOnEvents,
-  isDeadLetterHandler,
-  onErrorCodesOf,
-} from './decorators';
+import { eventBatchOf, getOnEvents, isDeadLetterHandler } from './decorators';
 import { scanWorkflows } from './discovery-helpers';
 import type { DurableModuleOptions } from './durable.module';
 import { entityConfigFor, getEntityMeta } from './entity';

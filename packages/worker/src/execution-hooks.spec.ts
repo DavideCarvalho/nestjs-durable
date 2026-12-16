@@ -1,7 +1,7 @@
 import type { RemoteTask, WorkflowTask } from '@dudousxd/nestjs-durable-core';
 import {
-  type DurableExecution,
   clearDurableExecutionWrappers,
+  type DurableExecution,
   useDurableExecution,
 } from '@dudousxd/nestjs-durable-core';
 import { afterEach, describe, expect, it } from 'vitest';

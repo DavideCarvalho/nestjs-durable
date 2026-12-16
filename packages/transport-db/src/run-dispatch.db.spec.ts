@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import {
-  STEP_FAN_STEP,
   runRunDispatchContract,
   runStepFanResultsContract,
+  STEP_FAN_STEP,
 } from '@dudousxd/nestjs-durable-testing';
 import { MySqlContainer, type StartedMySqlContainer } from '@testcontainers/mysql';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';

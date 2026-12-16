@@ -1,7 +1,7 @@
 import { STEP_ATTEMPT_INTERRUPTED_EVENT, STEP_ATTEMPT_STARTED_EVENT } from './checkpoints';
 import { WorkflowEngine } from './engine';
 import type { RemoteTask, StepResult, StepStart, Transport } from './interfaces';
-import { type StepHandler, runStepHandler } from './protocol';
+import { runStepHandler, type StepHandler } from './protocol';
 import { startRun } from './test-helpers';
 import { InMemoryStateStore } from './testing/in-memory-state-store';
 

@@ -1,8 +1,8 @@
 import {
+  controlPlaneAttribution,
   DURABLE_OPTIONS_CANONICAL,
   type RunAppTopologyOptions,
   WorkflowEngine,
-  controlPlaneAttribution,
 } from '@dudousxd/nestjs-durable-core';
 import {
   type DynamicModule,

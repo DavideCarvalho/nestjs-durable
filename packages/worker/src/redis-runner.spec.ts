@@ -1,8 +1,8 @@
 import {
+  descriptorHash,
   type RemoteTask,
   type WorkerDescriptor,
   type WorkflowTask,
-  descriptorHash,
 } from '@dudousxd/nestjs-durable-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type RunnerDeps, runRedisWorker } from './redis-runner';
@@ -364,7 +364,8 @@ describe('runRedisWorker wiring (faked bullmq, no Redis)', () => {
 
     const decision = fake.added.find((a) => a.queue === 'durable-decisions');
     expect(decision).toBeDefined();
-    expect((decision?.data as { status: string }).status).toBe('completed');
+    if (!decision) throw new Error('missing decision');
+    expect((decision.data as { status: string }).status).toBe('completed');
   });
 
   it('routes a step job through handleTask and publishes the result on <prefix>-results', async () => {
@@ -377,7 +378,8 @@ describe('runRedisWorker wiring (faked bullmq, no Redis)', () => {
 
     const result = fake.added.find((a) => a.queue === 'durable-results');
     expect(result).toBeDefined();
-    expect((result?.data as { output: number }).output).toBe(8);
+    if (!result) throw new Error('missing result');
+    expect((result.data as { output: number }).output).toBe(8);
   });
 
   it('honours a custom prefix for both the consumed and published queues', async () => {
@@ -478,7 +480,9 @@ describe('runRedisWorker — run-scoped liveness heartbeat during a workflow tur
     await turn;
     expect(calls).toBe(2);
     const decision = fake.added.find((a) => a.queue === 'durable-decisions');
-    expect((decision?.data as { status: string }).status).toBe('completed');
+    expect(decision).toBeDefined();
+    if (!decision) throw new Error('missing decision');
+    expect((decision.data as { status: string }).status).toBe('completed');
   });
 
   it('does not run-beat for a remote step task (only workflow turns beat)', async () => {

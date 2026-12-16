@@ -3,9 +3,9 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkflowLifecycleLinks } from '../client/durable-client';
 import {
-  WorkflowLifecycleLists,
   subscriptionTraits,
   triggerCountLabel,
+  WorkflowLifecycleLists,
   workflowFromHash,
   workflowHash,
 } from './WorkflowLifecycle';

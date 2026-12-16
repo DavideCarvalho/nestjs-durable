@@ -1,6 +1,6 @@
 import { DurableWorkerRuntime, runRedisWorker } from '@dudousxd/durable-worker';
-import { InMemoryStateStore, WorkflowEngine } from '@dudousxd/nestjs-durable-core';
 import type { StepResult } from '@dudousxd/nestjs-durable-core';
+import { InMemoryStateStore, WorkflowEngine } from '@dudousxd/nestjs-durable-core';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -152,7 +152,7 @@ describe('routed step results (BullMQ)', () => {
       open = resolve;
     });
     const a = env.engine('engine-a');
-    const b = env.engine('engine-b');
+    const _b = env.engine('engine-b');
     env.worker('worker-1', {}, () => gate);
     await a.engine.start('seq', { n: 2 }, 'd1');
     await until(async () => (await env.store.getRun('d1'))?.status === 'suspended');

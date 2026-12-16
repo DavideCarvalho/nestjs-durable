@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { WorkflowRun } from './durable-client.js';
 import {
   ALL_ORIGINS,
-  type OriginFilter,
   emptyRunsNotice,
   filterByOrigin,
   hasNamedOrigin,
   isUnknownOrigin,
   knownOrigin,
   matchesOrigin,
+  type OriginFilter,
   originFacets,
   originFacetsFromCounts,
   originFilterKey,

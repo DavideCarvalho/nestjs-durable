@@ -6,9 +6,8 @@ import type { InferWorkflowInput } from './schema-parse';
 // Compile-time only: with `@Workflow({ input })`, the `singleton` and `concurrency` keys and
 // `validateInput` take the schema's PARSED type; without a schema they take `unknown`.
 
-type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-  ? true
-  : false;
+type Equals<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const assertType = <T extends true>(_: T): void => undefined;
 
 const SyncInput = z.object({

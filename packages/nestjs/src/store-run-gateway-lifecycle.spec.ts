@@ -2,9 +2,9 @@ import {
   InMemoryStateStore,
   LIFECYCLE_REGISTRY_TAG,
   LIFECYCLE_REGISTRY_WORKFLOW,
-  WorkflowEngine,
   lifecycleRunId,
   runCompletedEvent,
+  WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import { StoreRunGateway } from './store-run-gateway';

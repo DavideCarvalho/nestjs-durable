@@ -1,14 +1,14 @@
 import 'reflect-metadata';
 import {
+  etagMatches,
   type FanPageQuery,
+  fanPageEtag,
   InMemoryStateStore,
+  pageFanFromStore,
   type RunDetailOptions,
   RunGateway,
-  type StepCheckpoint,
-  etagMatches,
-  fanPageEtag,
-  pageFanFromStore,
   runDetailEtag,
+  type StepCheckpoint,
   summarizeRunFromStore,
 } from '@dudousxd/nestjs-durable-core';
 import { Global, Module } from '@nestjs/common';

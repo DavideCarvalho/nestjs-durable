@@ -2,11 +2,11 @@ import {
   DURABLE_STEP_CONFIG,
   DURABLE_STEP_NAME,
   type HistoryEvent,
+  isWorkflowControlFlowSignal,
   REMOTE_WORKFLOW_FEATURES,
   SignalTimeoutError,
   type StepRef,
   type WorkflowTask,
-  isWorkflowControlFlowSignal,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import { StepFailed, Suspend, UnsupportedByControlPlane, UnsupportedOnThinWorker } from './errors';

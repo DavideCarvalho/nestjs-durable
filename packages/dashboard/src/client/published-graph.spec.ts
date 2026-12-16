@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +26,7 @@ import { describe, expect, it } from 'vitest';
 const distDir = fileURLToPath(new URL('../../dist', import.meta.url));
 const pkgPath = fileURLToPath(new URL('../../package.json', import.meta.url));
 const built = existsSync(`${distDir}/client/durable-client.js`);
+const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
 
 interface PackageManifest {
   dependencies?: Record<string, string>;
@@ -63,7 +65,7 @@ async function reachablePackages(entry: string): Promise<Set<string>> {
             if (args.kind === 'entry-point') return null;
             if (args.path.startsWith('.') || args.path.startsWith('/')) return null;
             // Mark external so resolution never fails: we want the import surface, not a build.
-            if (!args.path.startsWith('node:')) seen.add(packageRoot(args.path));
+            if (!nodeBuiltins.has(args.path)) seen.add(packageRoot(args.path));
             return { path: args.path, external: true };
           });
         },

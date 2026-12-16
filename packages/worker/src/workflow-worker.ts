@@ -1,9 +1,9 @@
 import {
+  runDurableExecution,
+  runInWorkflowCtx,
   type WorkflowDecision,
   type WorkflowStepEvent,
   type WorkflowTask,
-  runDurableExecution,
-  runInWorkflowCtx,
 } from '@dudousxd/nestjs-durable-core';
 import { Cancelled, ContinuedAsNew, StepFailed, Suspend, toError } from './errors';
 import { WorkflowContext } from './workflow-context';

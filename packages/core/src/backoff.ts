@@ -14,8 +14,7 @@ export function backoffDelay(attempt: number, options?: StepOptions): number {
 /** How a {@link retryLocalStep} loop ended: the value of the attempt that succeeded, or the error of
  *  the last one, with the number of attempts made either way. */
 export type LocalStepOutcome<T> =
-  | { ok: true; value: T; attempts: number }
-  | { ok: false; error: unknown; attempts: number };
+  { ok: true; value: T; attempts: number } | { ok: false; error: unknown; attempts: number };
 
 /**
  * The local-step retry loop both runtimes run, so `ctx.localStep` behaves the same in-process and on

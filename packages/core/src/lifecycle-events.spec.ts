@@ -3,18 +3,18 @@ import { WorkflowEngine } from './engine';
 import { FatalError } from './errors';
 import type { EngineEvent, WorkflowRun } from './interfaces';
 import {
+  coalescedSubscribersOf,
+  isLifecycleTag,
   LIFECYCLE_COALESCED_TAG_PREFIX,
   LIFECYCLE_PENDING_TAG,
   LIFECYCLE_TRIGGER_FAILED_TAG_PREFIX,
-  type WorkflowLifecycleEvent,
-  coalescedSubscribersOf,
-  isLifecycleTag,
   lifecycleEventOf,
   lifecycleRunId,
   lifecycleSourceOf,
   runCompletedEvent,
   runFailedEvent,
   triggeredRunsOf,
+  type WorkflowLifecycleEvent,
 } from './lifecycle-events';
 import { runDetailEtag } from './run-detail-store';
 import { InMemoryStateStore } from './testing/in-memory-state-store';

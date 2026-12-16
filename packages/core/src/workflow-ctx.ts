@@ -16,20 +16,20 @@ import {
   WorkflowSuspended,
 } from './errors';
 import {
-  EVENT_BUFFER_SCAN_LIMIT,
   bufferedEventReaches,
+  EVENT_BUFFER_SCAN_LIMIT,
   eventMatches,
   eventToken,
   readBufferedEvent,
 } from './events';
 import {
-  FOLDED_PREFIX,
-  type FoldedChildren,
   allChildId,
   allFoldedName,
   allGroup,
   allWait,
   allWaves,
+  FOLDED_PREFIX,
+  type FoldedChildren,
   fanJoin,
 } from './fan-join';
 import type {

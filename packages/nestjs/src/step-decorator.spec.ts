@@ -4,8 +4,8 @@ import {
   DURABLE_STEP_NAME,
   InMemoryStateStore,
   type StepConfig,
-  type WorkflowCtx,
   stepConfigOf,
+  type WorkflowCtx,
 } from '@dudousxd/nestjs-durable-core';
 import { EventEmitterTransport } from '@dudousxd/nestjs-durable-transport-event-emitter';
 import { Injectable } from '@nestjs/common';
@@ -14,7 +14,7 @@ import { Test } from '@nestjs/testing';
 import { IsInt, Min } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DURABLE_STEP_METADATA, Step, Workflow, getDurableStepMeta } from './decorators';
+import { DURABLE_STEP_METADATA, getDurableStepMeta, Step, Workflow } from './decorators';
 import { DurableModule } from './durable.module';
 import { WorkflowService } from './workflow.service';
 

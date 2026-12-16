@@ -8,7 +8,7 @@ import type {
   Transport,
   WorkflowStepEvent,
 } from '../interfaces';
-import { type StepHandler, runStepHandler } from '../protocol';
+import { runStepHandler, type StepHandler } from '../protocol';
 
 /**
  * An in-process `Transport` (and `ControlPlane`) for tests and local development: registered

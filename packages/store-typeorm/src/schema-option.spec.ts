@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { describe, expect, it } from 'vitest';
-import { ENTITIES, durableEntities } from './entities';
+import { durableEntities, ENTITIES } from './entities';
 import { TypeOrmStateStore } from './typeorm-state-store';
 
 describe('TypeORM schema option (validation)', () => {

@@ -1,7 +1,7 @@
 import {
-  STEP_FAN_STEP,
   runRunDispatchContract,
   runStepFanResultsContract,
+  STEP_FAN_STEP,
 } from '@dudousxd/nestjs-durable-testing';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { afterAll, beforeAll } from 'vitest';

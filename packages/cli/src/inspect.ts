@@ -1,4 +1,3 @@
-import * as core from '@dudousxd/nestjs-durable-core';
 import type {
   RunStatus,
   StalledRunInfo,
@@ -6,6 +5,7 @@ import type {
   StepCheckpoint,
   WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
+import * as core from '@dudousxd/nestjs-durable-core';
 
 /** Default `--stale` threshold: 15 minutes, the engine's `stalledAfterMs` default. */
 export const DEFAULT_STALE_MS = 15 * 60_000;

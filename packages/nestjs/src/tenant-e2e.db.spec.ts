@@ -16,9 +16,9 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DeadLetter, Step, Workflow } from './decorators';
+import { DurableModule } from './durable.module';
 import type { DurableStartClient } from './durable-start-client';
 import { RUN_REDIS_WORKER } from './durable-worker.module';
-import { DurableModule } from './durable.module';
 import { StepInterceptor } from './step-interceptor';
 
 /**

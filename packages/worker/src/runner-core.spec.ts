@@ -1,9 +1,9 @@
 import type { RemoteTask, WorkflowTask } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import {
+  controlChannel,
   DEFAULT_PREFIX,
   DurableWorkerRuntime,
-  controlChannel,
   decisionsName,
   isWorkflowTask,
   resultsName,

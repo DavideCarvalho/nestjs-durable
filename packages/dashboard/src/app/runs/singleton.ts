@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+  durableClient,
   SINGLETON_INFLIGHT_STATUSES,
   type WorkflowRun,
-  durableClient,
 } from '../../client/durable-client';
 
 /** Whether any of these runs is parked as a singleton — the only case whose display state needs the

@@ -8,8 +8,8 @@ import { ThemeProvider } from '../theme';
 import { AppShell } from './app-shell';
 import {
   ConsoleSearch,
-  type SearchCommand,
   filterCommands,
+  type SearchCommand,
   useSearchShortcut,
 } from './console-search';
 import { ConsoleSwitcher } from './console-switcher';
@@ -363,16 +363,24 @@ describe('ConsoleSearch loading', () => {
   });
 });
 
+const perConsoleSearchCfg = { endpoint: '/durable/api/consoles/search', self: 'durable' };
+const perConsoleSwitcherCfg = { endpoint: '/durable/api/consoles', others: 2 };
+
+function PerConsole() {
+  return (
+    <ConsoleSearch
+      config={perConsoleSearchCfg}
+      switcher={perConsoleSwitcherCfg}
+      open
+      onOpenChange={() => {}}
+    />
+  );
+}
+
 describe('ConsoleSearch per console', () => {
-  const searchCfg = { endpoint: '/durable/api/consoles/search', self: 'durable' };
-  const switcherCfg = { endpoint: '/durable/api/consoles', others: 2 };
   const group = (id: string, title: string) => ({
     results: [{ id, title, icon: 'generic', hits: [{ title: `${id}-hit`, href: `/${id}#/x` }] }],
   });
-
-  function PerConsole() {
-    return <ConsoleSearch config={searchCfg} switcher={switcherCfg} open onOpenChange={() => {}} />;
-  }
 
   it('asks each console on its own and streams the groups in, counting the rest', async () => {
     const telescope = deferred();

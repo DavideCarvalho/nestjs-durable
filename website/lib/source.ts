@@ -1,10 +1,12 @@
 import { type ComponentType, createElement } from 'react';
-import { docs } from 'collections/server';
+import { defineDocs } from 'fumadocs-mdx/macro';
 import { loader } from 'fumadocs-core/source';
 import * as lucide from 'lucide-react';
 import { docsContentRoute, docsImageRoute, docsRoute } from './shared';
 
 const lucideExports = lucide as unknown as Record<string, ComponentType | undefined>;
+
+export const docs = defineDocs({ dir: 'content/docs' });
 
 // See https://fumadocs.dev/docs/headless/source-api for more info
 export const source = loader({

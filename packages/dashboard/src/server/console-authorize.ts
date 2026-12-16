@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   type ArgumentsHost,
+  applyDecorators,
   type CanActivate,
   Catch,
   type ExceptionFilter,
@@ -14,7 +15,6 @@ import {
   UseFilters,
   UseGuards,
   UseInterceptors,
-  applyDecorators,
 } from '@nestjs/common';
 import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 import { CONSOLE_APPS, ConsoleAppScopeInterceptor, grantedApps } from './app-scope.js';

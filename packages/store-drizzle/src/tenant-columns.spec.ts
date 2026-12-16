@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { DrizzleStateStore } from './drizzle-state-store';
 import { durableSchema } from './schema';
-import { MissingTenantColumnsError, isMissingTenantColumn } from './tenant-columns';
+import { isMissingTenantColumn, MissingTenantColumnsError } from './tenant-columns';
 
 /** The run and schedule tables as a database migrated before the tenancy columns has them. */
 const PRE_TENANCY_DDL = `

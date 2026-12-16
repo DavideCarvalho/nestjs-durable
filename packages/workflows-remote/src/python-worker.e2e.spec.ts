@@ -15,8 +15,8 @@ import {
   Workflow,
   WorkflowClient,
   type WorkflowContext,
-  WorkflowWorker,
   WorkflowsModule,
+  WorkflowWorker,
 } from '@nestjs/workflows';
 import { EventEmitter2 } from 'eventemitter2';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -111,6 +111,8 @@ describe.skipIf(!hasPython())('remoteStep → the Python durable worker', () => 
     const { client, until } = await boot();
     await client.start(ScoreWorkflow, { handler: 'py.reject', text: 'x' }, { id: 'py-2' });
     const instance = await until('py-2');
-    expect((instance?.output as { error: string }).error).toContain("cannot score 'x'");
+    expect(instance).toBeDefined();
+    if (!instance) throw new Error('missing py-2');
+    expect((instance.output as { error: string }).error).toContain("cannot score 'x'");
   });
 });

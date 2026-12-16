@@ -1,7 +1,7 @@
-import { DURABLE_CANONICAL_COLUMNS, assertDurableColumns } from '@dudousxd/nestjs-durable-testing';
+import { assertDurableColumns, DURABLE_CANONICAL_COLUMNS } from '@dudousxd/nestjs-durable-testing';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { durableManagedTables } from '../schema';

@@ -20,8 +20,5 @@ or {
   $bad <: within `run($...) { $... }`,
   not $bad <: within `$_.sideEffect($...)`,
   not $bad <: within `$_.task($...)`,
-  register_diagnostic(
-    span = $bad,
-    message = "Non-deterministic source in a durable workflow body — it differs across replays and corrupts the run. Use ctx.now() / ctx.sideEffect(fn) (or move it inside a ctx.sideEffect, which is checkpointed)."
-  )
+  register_diagnostic(span=$bad, message="Non-deterministic source in a durable workflow body — it differs across replays and corrupts the run. Use ctx.now() / ctx.sideEffect(fn) (or move it inside a ctx.sideEffect, which is checkpointed).")
 }

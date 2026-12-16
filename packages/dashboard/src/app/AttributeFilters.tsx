@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import type { RunPredicates } from '../client/durable-client';
-import { ValuePicker } from './ValuePicker';
 import { XIcon } from './icons';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { ValuePicker } from './ValuePicker';
 
 /** The operators a search-attribute predicate can carry, in the words an operator reads them in. */
 const OPERATORS = [

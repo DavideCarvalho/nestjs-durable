@@ -1,6 +1,6 @@
 import type { StateStoreContext } from '@dudousxd/nestjs-durable-testing';
 import { DataSource, type DataSourceOptions } from 'typeorm';
-import { ENTITIES, durableEntities } from './entities';
+import { durableEntities, ENTITIES } from './entities';
 import { TypeOrmStateStore } from './typeorm-state-store';
 
 /**

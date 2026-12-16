@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type { DurableExecution, DurableExecutionWrapper } from '@dudousxd/nestjs-durable-core';
 import type { WatcherContext } from '@dudousxd/nestjs-telescope';
-import { SpanStatusCode, context, trace } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { runTraceContext, runTraceId } from './durable-run-trace';
 
 /** What the scope publishes to anything recording on this async path. */

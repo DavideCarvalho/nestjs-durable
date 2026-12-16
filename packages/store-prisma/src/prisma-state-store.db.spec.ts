@@ -6,6 +6,8 @@ import {
   type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import { runStateStoreContract } from '@dudousxd/nestjs-durable-testing';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { MySqlContainer, type StartedMySqlContainer } from '@testcontainers/mysql';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -123,12 +125,12 @@ beforeAll(async () => {
     const schema = 'prisma/test.pg.prisma';
     // Generate the Postgres client into generated/pg-client, then create the tables.
     runPrisma(['generate', '--schema', schema], { PRISMA_PG_URL: url });
-    runPrisma(['db', 'push', '--schema', schema, '--skip-generate', '--accept-data-loss'], {
+    runPrisma(['db', 'push', '--schema', schema, '--accept-data-loss'], {
       PRISMA_PG_URL: url,
     });
     const { PrismaClient } = await import('../generated/pg-client/index.js');
     sharedPrisma = new PrismaClient({
-      datasources: { db: { url } },
+      adapter: new PrismaPg(url),
       log: [{ emit: 'event', level: 'query' }],
     });
     prismaQueries = queryLog(sharedPrisma);
@@ -195,12 +197,12 @@ beforeAll(async () => {
     }
     const schema = 'prisma/test.mysql.prisma';
     runPrisma(['generate', '--schema', schema], { PRISMA_MYSQL_URL: url });
-    runPrisma(['db', 'push', '--schema', schema, '--skip-generate', '--accept-data-loss'], {
+    runPrisma(['db', 'push', '--schema', schema, '--accept-data-loss'], {
       PRISMA_MYSQL_URL: url,
     });
     const { PrismaClient } = await import('../generated/mysql-client/index.js');
     mysqlPrisma = new PrismaClient({
-      datasources: { db: { url } },
+      adapter: new PrismaMariaDb(url),
       log: [{ emit: 'event', level: 'query' }],
     });
     mysqlQueries = queryLog(mysqlPrisma);

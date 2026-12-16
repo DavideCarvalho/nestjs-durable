@@ -5,7 +5,7 @@
  * precise, structured reason — never a bare boolean (design §7.6).
  */
 
-import { type RawWorkerDescriptor, type WorkerDescriptor, normalizeDescriptor } from './descriptor';
+import { normalizeDescriptor, type RawWorkerDescriptor, type WorkerDescriptor } from './descriptor';
 
 /**
  * The three compatibility outcomes (design §7.4):

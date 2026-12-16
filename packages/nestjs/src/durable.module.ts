@@ -8,20 +8,20 @@ import {
   type QueueConfig,
   type RetentionPolicy,
   RunGateway,
+  type ScheduledWorkflow,
   STATE_STORE,
   STATE_STORE_CANONICAL,
-  type ScheduledWorkflow,
   type StalledRunInfo,
   type StateStore,
-  TRANSPORT,
-  TRANSPORT_CANONICAL,
+  sealDurableCopies,
   type TenantTokenSource,
   type TenantVerifier,
+  TRANSPORT,
+  TRANSPORT_CANONICAL,
   type Transport,
+  useDurableExecution,
   WorkflowEngine,
   type WorkflowRef,
-  sealDurableCopies,
-  useDurableExecution,
 } from '@dudousxd/nestjs-durable-core';
 import {
   type DynamicModule,
@@ -34,7 +34,6 @@ import {
   type Provider,
 } from '@nestjs/common';
 import { DiscoveryModule, ModuleRef } from '@nestjs/core';
-import type { ContextAccessor } from './context-accessor';
 import {
   carrierFromContext,
   contextHasCustomSerialize,
@@ -56,20 +55,19 @@ import { RunRequestResponder, type RunRequestTransport } from './run-request-res
 import { StoreRunGateway } from './store-run-gateway';
 import { SweepLeases } from './sweep-leases';
 import {
-  type DurableTenancyOption,
-  type TenantRuntime,
   buildEngineTenancy,
   canRestoreTenant,
+  type DurableTenancyOption,
   isTenantRuntime,
   readTenancy,
   stepTenantWrapper,
   tenantFilterNow,
 } from './tenancy';
 import {
-  type TenantTokenOption,
-  type TenantVerifierOption,
   resolveTenantTokenSource,
   resolveTenantVerifier,
+  type TenantTokenOption,
+  type TenantVerifierOption,
 } from './tenant-contracts';
 import { TenantEventRepublisher } from './tenant-event-republisher';
 import { TimerPoller } from './timer-poller';
@@ -641,9 +639,7 @@ export interface TenantDurableOptions
  * validated at `forRoot`/`forRootAsync` resolution time.
  */
 export type DurableModuleOptions =
-  | StandaloneDurableOptions
-  | ControlPlaneDurableOptions
-  | TenantDurableOptions;
+  StandaloneDurableOptions | ControlPlaneDurableOptions | TenantDurableOptions;
 
 export interface DurableModuleAsyncOptions {
   // `never[]` (not `object[]`) is intentional: a contravariant bottom-type rest param is what lets a

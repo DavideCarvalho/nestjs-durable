@@ -30,16 +30,16 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.1.0 <1.0.0",
+    "@dudousxd/nestjs-durable-core": ">=0.1.0 <2.0.0",
     "ioredis": "^5.0.0 || ^6.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
-    "@testcontainers/redis": "10.18.0",
-    "ioredis": "6.0.0",
-    "typescript": "5.9.3",
-    "tsup": "8.3.5"
+    "@testcontainers/redis": "12.2.3",
+    "ioredis": "^6.2.0",
+    "tsup": "9.0.0",
+    "typescript": "7.0.2"
   },
   "module": "./dist/index.js",
   "exports": {

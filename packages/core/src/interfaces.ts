@@ -1685,8 +1685,7 @@ export interface RunReply {
 
 /** Success carries the verb's payload (JSON-serialised); failure carries a re-throwable error. */
 export type RunReplyResult =
-  | { ok: true; data: unknown }
-  | { ok: false; error: { message: string; code?: string } };
+  { ok: true; data: unknown } | { ok: false; error: { message: string; code?: string } };
 
 /** A lifecycle event re-published to a single tenant's channel (`<effectivePrefix>-tenant-events-<tenant>`)
  *  so a store-less tenant can live-tail ITS OWN runs. Scoped by the run's namespace at publish time. */
@@ -3110,8 +3109,7 @@ export type UpdateValidator<TArg = unknown> =
 
 /** Outcome of `engine.update`: rejected by the validator, or accepted and delivered. */
 export type UpdateResult =
-  | { accepted: false; reason: string }
-  | { accepted: true; run: RunResult | null };
+  { accepted: false; reason: string } | { accepted: true; run: RunResult | null };
 
 export type EngineEventType =
   | 'run.started'

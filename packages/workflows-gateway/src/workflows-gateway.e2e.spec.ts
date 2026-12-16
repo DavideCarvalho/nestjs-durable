@@ -9,8 +9,8 @@ import {
   Workflow,
   WorkflowClient,
   type WorkflowContext,
-  WorkflowWorker,
   WorkflowsModule,
+  WorkflowWorker,
 } from '@nestjs/workflows';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';

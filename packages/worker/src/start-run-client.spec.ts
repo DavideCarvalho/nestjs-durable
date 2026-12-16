@@ -112,7 +112,10 @@ describe('startRun — wire payload', () => {
     const { deps, captures } = makeFakeDeps();
     const input = { orderId: 'o-1', lines: [{ sku: 'x', qty: 2 }] };
     await startRun({}, { tenant: 'acme', workflow: 'invoice', input, deps });
-    expect((captures[0]?.data as Record<string, unknown>).input).toEqual(input);
+    const capture = captures[0];
+    expect(capture).toBeDefined();
+    if (!capture) throw new Error('missing capture');
+    expect((capture.data as Record<string, unknown>).input).toEqual(input);
   });
 
   it('forwards searchAttributes onto the start-run message', async () => {

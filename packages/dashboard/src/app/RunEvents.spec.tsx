@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EngineEvent } from '../client/durable-client';
 import { EventTail } from '../client/event-tail';
-import { RunEvents, eventLinks, eventTime } from './RunEvents';
+import { eventLinks, eventTime, RunEvents } from './RunEvents';
 
 // No jest-dom in this package (see `open-console.spec.tsx`): assertions read plain DOM properties.
 

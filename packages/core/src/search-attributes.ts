@@ -3,9 +3,9 @@ import type {
   AttributeOp,
   RunQuery,
   ScalarAttributeFilter,
+  SearchAttributes,
   WorkflowRun,
 } from './interfaces';
-import type { SearchAttributes } from './interfaces';
 
 /** Compare one attribute value against a predicate. Range ops need both sides comparable; `in` is an
  *  OR over its operand set, so an empty set matches nothing. */

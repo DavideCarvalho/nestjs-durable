@@ -27,9 +27,9 @@ import {
   isFailedCompletion,
 } from './completion';
 import {
+  assertConcurrency,
   type ConcurrencyConfig,
   type ConcurrencyQuota,
-  assertConcurrency,
   concurrencyTag,
   resolveConcurrency,
 } from './concurrency';
@@ -45,23 +45,22 @@ import {
   NonDeterminismError,
   RemoteStepTimeout,
   RemoteWorkflowTimeout,
-  SignalTimeoutError,
   SingletonQueueFullError,
   WorkflowSuspended,
 } from './errors';
-import { EventAccumulators, type EventBatchConfig, accumulatorRunId } from './event-accumulators';
+import { accumulatorRunId, EventAccumulators, type EventBatchConfig } from './event-accumulators';
 import {
-  EVENT_BUFFER_SCAN_LIMIT,
-  type EventSubscription,
-  type OnEventEntry,
   acceptingSubscription,
   bufferedEventReaches,
-  eventMatchOf,
+  EVENT_BUFFER_SCAN_LIMIT,
+  type EventSubscription,
   eventMatches,
+  eventMatchOf,
   eventNameOf,
   eventPrefix,
   eventToken,
   isEventToken,
+  type OnEventEntry,
   readBufferedEvent,
   scopeBufferedEvent,
   toEventSubscription,
@@ -71,38 +70,41 @@ import {
   FOLDED_PREFIX,
   fanOfWaiter,
   foldedChildIds,
-  parentRunIdOf,
   parseStepFanGroup,
   stepFanGroup,
 } from './fan-join';
 import {
   type AnnouncedSchedule,
   type AnnouncedWorkflow,
+  aggregateAnnouncements,
+  announcementsOf,
   type BlockedDispatch,
+  buildWorkflowDirectory,
+  controlPlaneDescriptor,
   type DispatchPlan,
+  planDispatch,
   type WorkerDescriptor,
   WorkflowBlocked,
   type WorkflowDirectory,
   type WorkflowRegistration,
-  aggregateAnnouncements,
-  announcementsOf,
-  buildWorkflowDirectory,
-  controlPlaneDescriptor,
-  planDispatch,
 } from './handshake/index';
 import type {
+  BufferedSignalRow,
   ControlMessage,
   ControlPlane,
   EngineEvent,
   EngineListener,
   GroupHealth,
+  HistoryEvent,
   NamedTransport,
   ParentClosePolicy,
+  RemoteCallPolicy,
   RemoteTask,
   RunDispatch,
   RunDispatcher,
   RunQuery,
   RunResult,
+  RunScope,
   RunStatus,
   SearchAttributes,
   SearchAttributesSchema,
@@ -119,6 +121,7 @@ import type {
   StepInterceptor,
   StepInvocation,
   StepKind,
+  StepOptions,
   StepResult,
   StepResultSettlement,
   StepSettlement,
@@ -136,20 +139,14 @@ import type {
   WorkflowStepEvent,
   WorkflowTaskState,
 } from './interfaces';
-import type {
-  BufferedSignalRow,
-  HistoryEvent,
-  RemoteCallPolicy,
-  RunScope,
-  StepOptions,
-} from './interfaces';
 import {
-  PARENT_CLOSE_TAG_PREFIX,
-  TERMINAL_RUN_STATUSES,
   isNonEmptyRunScope,
+  PARENT_CLOSE_TAG_PREFIX,
   poolNamespace,
+  TERMINAL_RUN_STATUSES,
 } from './interfaces';
 import {
+  coalescedSubscribersOf,
   LIFECYCLE_COALESCED_TAG_PREFIX,
   LIFECYCLE_HEAL_WINDOW_MS,
   LIFECYCLE_ORPHAN_MS,
@@ -161,15 +158,11 @@ import {
   LIFECYCLE_REGISTRY_TTL_MS,
   LIFECYCLE_REGISTRY_WORKFLOW,
   LIFECYCLE_TRACE_TAG_PREFIX,
-  LIFECYCLE_TRIGGERED_TAG_PREFIX,
   LIFECYCLE_TRIGGER_FAILED_TAG_PREFIX,
+  LIFECYCLE_TRIGGERED_TAG_PREFIX,
   type LifecycleKind,
   type LifecycleRegistryEntry,
   type LifecycleSubscriptionLink,
-  type RepublishLifecycleResult,
-  type RepublishLifecycleTarget,
-  type WorkflowLifecycleLinks,
-  coalescedSubscribersOf,
   lifecycleEventName,
   lifecycleEventOf,
   lifecycleKindOf,
@@ -181,18 +174,21 @@ import {
   lifecycleTraceparentOf,
   owedSubscribersOf,
   parseLifecycleEvent,
-  triggerFailedSubscribersOf,
+  type RepublishLifecycleResult,
+  type RepublishLifecycleTarget,
   triggeredRunsOf,
   triggeredSubscribersOf,
+  triggerFailedSubscribersOf,
+  type WorkflowLifecycleLinks,
 } from './lifecycle-events';
 import {
-  HANDOFF_SEQ_BASE,
-  type OnErrorRoute,
   assertRoutes,
   codeAndDetails,
+  HANDOFF_SEQ_BASE,
   handoffHandlerId,
   handoffName,
   liveHandoff,
+  type OnErrorRoute,
   onErrorRunId,
   retiredHandoffName,
   routeFor,
@@ -205,8 +201,8 @@ import { markRemoteEvent } from './remote-event';
 import { RemoteWorkflowExecutor } from './remote-workflow-executor';
 import { RUN_DISPATCH_BATCH, RunDispatchBatcher } from './run-dispatch-batcher';
 import {
-  RUN_WAIT_TOKEN_PREFIX,
   nextContinuationId,
+  RUN_WAIT_TOKEN_PREFIX,
   runWaitPrefix,
   runWaitTargetOf,
   settledRunOf,
@@ -223,33 +219,33 @@ import {
   SINGLETON_RESERVED_TAGS,
   SINGLETON_TRACKED_TAG,
   singletonKeyTag,
-  withSingletonTracked,
   withoutSingletonMarkers,
+  withSingletonTracked,
 } from './singleton-admission';
 import { SingletonGate, UnparseableStoredInput } from './singleton-gate';
-import { DEFAULT_STALLED_AFTER_MS, type StalledRunInfo, findStalledRuns } from './stalled-runs';
+import { DEFAULT_STALLED_AFTER_MS, findStalledRuns, type StalledRunInfo } from './stalled-runs';
 import { StickyCache, StickyContinuation } from './sticky-continuation';
 import {
   type EngineTenancy,
-  type RunTenant,
-  type TenantFilter,
   inheritTenant,
+  type RunTenant,
   rowTenant,
   scopeTenantQuery,
+  type TenantFilter,
   tenantIdsFor,
   tenantVisible,
 } from './tenancy';
 import {
+  grantsClientTenant,
   type TenantVerifier,
   type VerifiedTenant,
-  grantsClientTenant,
   verifyWireTenant,
 } from './tenant-auth';
 import { sanitizeQueueToken, tenantGroup } from './tenant-group';
 import { TransportPool } from './transport-pool';
 import {
-  anyConditionToken,
   anyConditionsOf,
+  anyConditionToken,
   anyHistoryEvent,
   claimAnyCheckpoint,
   dueTimer,
@@ -262,8 +258,8 @@ import {
 import {
   type Compensation,
   type CtxHost,
-  type StepRecord,
   createWorkflowCtx,
+  type StepRecord,
 } from './workflow-ctx';
 import {
   type WorkflowClass,
@@ -5929,8 +5925,7 @@ export class WorkflowEngine {
     const awaited = run?.awaitingDecisionTaskId;
     if (seen) seen.marker = awaited;
     if (
-      !run ||
-      run.status !== 'suspended' ||
+      run?.status !== 'suspended' ||
       awaited === undefined ||
       awaited.endsWith(LOST_TURN_SUFFIX) ||
       run.wakeAt == null ||
@@ -6660,7 +6655,7 @@ export class WorkflowEngine {
   ): Promise<StepCheckpoint | null> {
     if (!isBreakpointToken(waiter.token)) return null;
     const parked = await this.store.getCheckpoint(waiter.runId, waiter.seq);
-    if (!parked || !parked.name.startsWith(BREAKPOINT)) return null;
+    if (!parked?.name.startsWith(BREAKPOINT)) return null;
     return {
       ...parked,
       status: 'completed',
@@ -9427,7 +9422,7 @@ export class WorkflowEngine {
     // half-spent mark is only advanced AFTER a successful write, so the very next beat retries.
     try {
       const cp = await this.store.getCheckpoint(runId, seq);
-      if (!cp || cp.kind !== 'remote' || cp.status !== 'pending') {
+      if (cp?.kind !== 'remote' || cp.status !== 'pending') {
         // Settled (or gone): stop tracking it, so a long-lived worker's stale beats don't keep the entry.
         this.stepLeaseRearms.delete(id);
         return;
@@ -12357,7 +12352,7 @@ export class WorkflowEngine {
     // after the write commits, so the next beat retries.
     try {
       const run = await this.store.getRun(runId);
-      if (!run || run.status !== 'suspended' || run.awaitingDecisionTaskId === undefined) {
+      if (run?.status !== 'suspended' || run.awaitingDecisionTaskId === undefined) {
         // Not awaiting a turn any more (settled, or re-driven under a fresh taskId): stop tracking it.
         this.decisionDeadlineRearms.delete(runId);
         return;

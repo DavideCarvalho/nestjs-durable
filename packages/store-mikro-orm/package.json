@@ -31,25 +31,25 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.86.1 <1.0.0",
+    "@dudousxd/nestjs-durable-core": ">=0.86.1 <2.0.0",
     "@mikro-orm/core": "^7.0.0",
     "@mikro-orm/decorators": "^7.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
     "@dudousxd/nestjs-durable-transport-bullmq": "workspace:^",
-    "@mikro-orm/core": "7.1.4",
-    "@mikro-orm/decorators": "7.1.4",
-    "@mikro-orm/mysql": "7.1.4",
-    "@mikro-orm/postgresql": "7.1.4",
-    "@mikro-orm/sqlite": "7.1.4",
-    "@testcontainers/mysql": "10.18.0",
-    "@testcontainers/postgresql": "10.18.0",
-    "@testcontainers/redis": "10.18.0",
+    "@mikro-orm/core": "^7.2.14",
+    "@mikro-orm/decorators": "^7.2.14",
+    "@mikro-orm/mysql": "7.2.14",
+    "@mikro-orm/postgresql": "7.2.14",
+    "@mikro-orm/sqlite": "7.2.14",
+    "@testcontainers/mysql": "12.2.3",
+    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/redis": "12.2.3",
     "reflect-metadata": "0.2.2",
-    "tsup": "8.3.5",
-    "typescript": "5.9.3"
+    "tsup": "9.0.0",
+    "typescript": "7.0.2"
   },
   "module": "./dist/index.js",
   "exports": {

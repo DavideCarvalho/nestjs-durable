@@ -42,11 +42,11 @@ const ENGINE_OPTS = JSON.parse(process.env.BENCH_ENGINE_OPTS ?? '{}');
 
 // --- SQL statement counter: every query that reaches a pg client. -------------------------------
 // With BENCH_SQL_LOG=1, also tally statements by their leading text and print the tally per scenario.
-let statements = 0;
+let _statements = 0;
 const tally = new Map();
 const origQuery = pg.Client.prototype.query;
 pg.Client.prototype.query = function (...args) {
-  statements += 1;
+  _statements += 1;
   if (process.env.BENCH_SQL_LOG) {
     const text = typeof args[0] === 'string' ? args[0] : (args[0]?.text ?? '?');
     const key = text

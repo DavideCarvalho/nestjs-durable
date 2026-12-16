@@ -1,13 +1,13 @@
 import type { EngineEvent, WorkflowEngine } from '@dudousxd/nestjs-durable-core';
 import {
+  context,
+  isSpanContextValid,
   type Link,
   type Span,
   type SpanContext,
   SpanStatusCode,
   type Tracer,
   type TracerProvider,
-  context,
-  isSpanContextValid,
   trace,
 } from '@opentelemetry/api';
 

@@ -93,7 +93,7 @@ function slotOf(childId: string): ChildSlot {
 
 /** A fold checkpoint's children, when `cp` is the completed fold `name`. */
 function foldOf(cp: StepCheckpoint | undefined, name: string): FoldedChildren | undefined {
-  if (!cp || cp.status !== 'completed' || cp.name !== name) return undefined;
+  if (cp?.status !== 'completed' || cp.name !== name) return undefined;
   const { from, values } = (cp.output ?? {}) as Partial<FoldedChildren>;
   return typeof from === 'number' && Array.isArray(values) ? { from, values } : undefined;
 }

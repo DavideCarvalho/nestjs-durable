@@ -3,20 +3,20 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from '../../aviary-kit/blocks/error-boundary';
 import { Skeleton } from '../../aviary-kit/ui/skeleton';
 import {
+  deriveRunState,
+  durableClient,
   type FanSummary,
   type RunDetail as RunDetailData,
   type StepCheckpoint,
   type WorkflowRun,
-  deriveRunState,
-  durableClient,
 } from '../../client/durable-client';
 import { EventTail } from '../../client/event-tail';
 import { appendLiveEvent, mergeLiveEvents } from '../../client/merge-live-events';
 import {
-  UNKNOWN_ORIGIN,
-  UNKNOWN_ORIGIN_TITLE,
   knownOrigin,
   originLabel,
+  UNKNOWN_ORIGIN,
+  UNKNOWN_ORIGIN_TITLE,
 } from '../../client/run-origin';
 import {
   compensationDisplayName,
@@ -24,6 +24,9 @@ import {
   splitCompensations,
 } from '../../client/split-compensations';
 import { throttle } from '../../client/throttle';
+import { useCapabilities } from '../capabilities';
+import { childChips, triggerChips } from '../child-link';
+import { BoltIcon, PlayIcon, RetryIcon, XIcon } from '../icons';
 import { RunEvents } from '../RunEvents';
 import { RunInfoPanel } from '../RunInfoPanel';
 import {
@@ -32,19 +35,16 @@ import {
   RunWaits,
   withTriggerErrors,
 } from '../RunLifecycle';
+import { parentRunIdOf, retryOriginOf } from '../run-lineage';
+import { StatusBadge as Badge, durMs, StatusDot } from '../run-status';
 import { SpansTimeline } from '../SpansTimeline';
 import { StepDetailPanel } from '../StepDetailPanel';
-import { WorkflowGraph } from '../WorkflowGraph';
-import { WorkflowLifecycleLists, workflowHash } from '../WorkflowLifecycle';
-import { useCapabilities } from '../capabilities';
-import { childChips, triggerChips } from '../child-link';
-import { BoltIcon, PlayIcon, RetryIcon, XIcon } from '../icons';
-import { parentRunIdOf, retryOriginOf } from '../run-lineage';
-import { StatusBadge as Badge, StatusDot, durMs } from '../run-status';
 import { Badge as Chip } from '../ui/badge';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Dialog } from '../ui/dialog';
+import { WorkflowGraph } from '../WorkflowGraph';
+import { WorkflowLifecycleLists, workflowHash } from '../WorkflowLifecycle';
 import { anySingleton, useSingletonSiblings } from './singleton';
 
 /** The saga-compensation group, rendered after the body timeline in unwind order (seq -1 first).
@@ -129,7 +129,10 @@ const NO_FANS: FanSummary[] = [];
 export const RunDetail = memo(function RunDetail({
   id,
   onOpenRun,
-}: { id: string; onOpenRun: (id: string) => void }) {
+}: {
+  id: string;
+  onOpenRun: (id: string) => void;
+}) {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ['run', id],

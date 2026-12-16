@@ -4,8 +4,8 @@ import {
   DeleteMessageCommand,
   GetQueueUrlCommand,
   ReceiveMessageCommand,
-  type SQSClient,
   SendMessageCommand,
+  type SQSClient,
 } from '@aws-sdk/client-sqs';
 import type { RemoteTask, StepResult } from '@dudousxd/nestjs-durable-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';

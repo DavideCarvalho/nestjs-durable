@@ -1,8 +1,8 @@
 import {
+  readSearchAttributes,
   type SearchAttributes,
   type WorkflowClass,
   type WorkflowCtx,
-  readSearchAttributes,
 } from '@dudousxd/nestjs-durable-core';
 import { getWorkflowMeta } from './decorators';
 

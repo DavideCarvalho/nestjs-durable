@@ -32,11 +32,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.1.0 <1.0.0"
+    "@dudousxd/nestjs-durable-core": ">=0.1.0 <2.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
-    "typescript": "5.9.3"
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "typescript": "7.0.2"
   },
   "dependencies": {
     "ts-morph": "28.0.0"

@@ -9,141 +9,244 @@ import type { ReactNode, SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-function stroke(paths: ReactNode, label?: string) {
-  // A static icon table built once at module load: no hooks inside.
-  return function Icon({ size = 16, ...props }: IconProps) {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        width={size}
-        height={size}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden={label ? undefined : true}
-        role={label ? 'img' : undefined}
-        aria-label={label}
-        {...props}
-      >
-        {paths}
-      </svg>
-    );
-  };
+function StrokeIcon({ paths, size = 16, ...props }: IconProps & { paths: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {paths}
+    </svg>
+  );
 }
 
 /* ── Chrome ─────────────────────────────────────────────────────────────────────────────────── */
-export const SearchIcon = stroke(
-  <>
-    <circle cx="7" cy="7" r="4.5" />
-    <path d="M10.5 10.5 14 14" />
-  </>,
-);
-export const MenuIcon = stroke(<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />);
-export const XIcon = stroke(<path d="M4 4l8 8M12 4l-8 8" />);
-export const ChevronUpIcon = stroke(<path d="M4 10l4-4 4 4" />);
-export const PanelLeftIcon = stroke(
-  <>
-    <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-    <path d="M6 2.5v11" />
-  </>,
-);
-export const MoreHorizontalIcon = stroke(
-  <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth={2.4} />,
-);
-export const ChevronDownIcon = stroke(<path d="M4 6l4 4 4-4" />);
-export const ChevronLeftIcon = stroke(<path d="M10 4 6 8l4 4" />);
-export const ChevronRightIcon = stroke(<path d="m6 4 4 4-4 4" />);
-export const CheckIcon = stroke(<path d="M3.5 8.5l3 3 6-7" />);
-export const SunIcon = stroke(
-  <>
-    <circle cx="8" cy="8" r="3" />
-    <path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06" />
-  </>,
-);
-export const MoonIcon = stroke(<path d="M13.5 9A6 6 0 116.5 2.5a4.5 4.5 0 007 6.5z" />);
-export const SignOutIcon = stroke(
-  <>
-    <path d="M10 11l4-3.5L10 4" />
-    <path d="M14 7.5H5" />
-    <path d="M6 3H3a1 1 0 00-1 1v7a1 1 0 001 1h3" />
-  </>,
-);
-export const AlertIcon = stroke(
-  <>
-    <path d="M8 2 1.5 13.5h13z" />
-    <path d="M8 6.5v3M8 11.5h.01" />
-  </>,
-);
-export const RefreshIcon = stroke(
-  <>
-    <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
-    <path d="M13.5 2.5v3h-3" />
-  </>,
-);
-export const InboxIcon = stroke(
-  <>
-    <path d="M2 9.5 4 3h8l2 6.5V13H2z" />
-    <path d="M2 9.5h3.5l1 1.5h3l1-1.5H14" />
-  </>,
-);
-export const FilterIcon = stroke(<path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" />);
+export function SearchIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5 14 14" />
+        </>
+      }
+    />
+  );
+}
+export function MenuIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />} />;
+}
+export function XIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M4 4l8 8M12 4l-8 8" />} />;
+}
+export function ChevronUpIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M4 10l4-4 4 4" />} />;
+}
+export function PanelLeftIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+          <path d="M6 2.5v11" />
+        </>
+      }
+    />
+  );
+}
+export function MoreHorizontalIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props} paths={<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth={2.4} />} />
+  );
+}
+export function ChevronDownIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M4 6l4 4 4-4" />} />;
+}
+export function ChevronLeftIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M10 4 6 8l4 4" />} />;
+}
+export function ChevronRightIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="m6 4 4 4-4 4" />} />;
+}
+export function CheckIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M3.5 8.5l3 3 6-7" />} />;
+}
+export function SunIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <circle cx="8" cy="8" r="3" />
+          <path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06" />
+        </>
+      }
+    />
+  );
+}
+export function MoonIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M13.5 9A6 6 0 116.5 2.5a4.5 4.5 0 007 6.5z" />} />;
+}
+export function SignOutIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <path d="M10 11l4-3.5L10 4" />
+          <path d="M14 7.5H5" />
+          <path d="M6 3H3a1 1 0 00-1 1v7a1 1 0 001 1h3" />
+        </>
+      }
+    />
+  );
+}
+export function AlertIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <path d="M8 2 1.5 13.5h13z" />
+          <path d="M8 6.5v3M8 11.5h.01" />
+        </>
+      }
+    />
+  );
+}
+export function RefreshIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+          <path d="M13.5 2.5v3h-3" />
+        </>
+      }
+    />
+  );
+}
+export function InboxIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <path d="M2 9.5 4 3h8l2 6.5V13H2z" />
+          <path d="M2 9.5h3.5l1 1.5h3l1-1.5H14" />
+        </>
+      }
+    />
+  );
+}
+export function FilterIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" />} />;
+}
 
 /* ── Common nav glyphs (a console picks from these or draws its own) ──────────────────────────── */
-export const GridIcon = stroke(
-  <>
-    <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.5" />
-    <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.5" />
-    <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.5" />
-    <rect x="9" y="9" width="5.5" height="5.5" rx="1.5" />
-  </>,
-);
-export const ListIcon = stroke(<path d="M2.5 4h11M2.5 8h7M2.5 12h5" />);
-export const ActivityIcon = stroke(<path d="M1.5 8h3l2-5 3 10 2-5h3" />);
-export const ServerIcon = stroke(
-  <>
-    <rect x="2" y="2" width="12" height="5" rx="1.2" />
-    <rect x="2" y="9" width="12" height="5" rx="1.2" />
-    <path d="M4.5 4.5h.01M4.5 11.5h.01" />
-  </>,
-);
-export const ClockIcon = stroke(
-  <>
-    <circle cx="8" cy="8" r="6.5" />
-    <path d="M8 4.5V8l2.5 1.5" />
-  </>,
-);
-export const FlowIcon = stroke(
-  <>
-    <rect x="1.5" y="2" width="4.5" height="4.5" rx="1.2" />
-    <rect x="10" y="9.5" width="4.5" height="4.5" rx="1.2" />
-    <path d="M6 4.25h3a1.5 1.5 0 0 1 1.5 1.5V9.5" />
-  </>,
-);
-export const UsersIcon = stroke(
-  <>
-    <circle cx="8" cy="5.5" r="2.5" />
-    <path d="M2 13c0-2.76 2.69-5 6-5s6 2.24 6 5" />
-  </>,
-);
-export const SettingsIcon = stroke(
-  <>
-    <circle cx="8" cy="8" r="2" />
-    <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.42 1.42M11.53 11.53l1.42 1.42M3.05 12.95l1.42-1.42M11.53 4.47l1.42-1.42" />
-  </>,
-);
+export function GridIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.5" />
+          <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.5" />
+          <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.5" />
+          <rect x="9" y="9" width="5.5" height="5.5" rx="1.5" />
+        </>
+      }
+    />
+  );
+}
+export function ListIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M2.5 4h11M2.5 8h7M2.5 12h5" />} />;
+}
+export function ActivityIcon(props: IconProps) {
+  return <StrokeIcon {...props} paths={<path d="M1.5 8h3l2-5 3 10 2-5h3" />} />;
+}
+export function ServerIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <rect x="2" y="2" width="12" height="5" rx="1.2" />
+          <rect x="2" y="9" width="12" height="5" rx="1.2" />
+          <path d="M4.5 4.5h.01M4.5 11.5h.01" />
+        </>
+      }
+    />
+  );
+}
+export function ClockIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <circle cx="8" cy="8" r="6.5" />
+          <path d="M8 4.5V8l2.5 1.5" />
+        </>
+      }
+    />
+  );
+}
+export function FlowIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <rect x="1.5" y="2" width="4.5" height="4.5" rx="1.2" />
+          <rect x="10" y="9.5" width="4.5" height="4.5" rx="1.2" />
+          <path d="M6 4.25h3a1.5 1.5 0 0 1 1.5 1.5V9.5" />
+        </>
+      }
+    />
+  );
+}
+export function UsersIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <circle cx="8" cy="5.5" r="2.5" />
+          <path d="M2 13c0-2.76 2.69-5 6-5s6 2.24 6 5" />
+        </>
+      }
+    />
+  );
+}
+export function SettingsIcon(props: IconProps) {
+  return (
+    <StrokeIcon
+      {...props}
+      paths={
+        <>
+          <circle cx="8" cy="8" r="2" />
+          <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.42 1.42M11.53 11.53l1.42 1.42M3.05 12.95l1.42-1.42M11.53 4.47l1.42-1.42" />
+        </>
+      }
+    />
+  );
+}
 
 /* ── Console glyphs (switcher + search). Same keys as the Aviary consoles registry (`Symbol.for('@dudousxd/aviary:consoles')`). ──────────── */
 export type ConsoleIconKey =
-  | 'workflow'
-  | 'telescope'
-  | 'media'
-  | 'payments'
-  | 'agent'
-  | 'identity'
-  | 'flags'
-  | 'generic';
+  'workflow' | 'telescope' | 'media' | 'payments' | 'agent' | 'identity' | 'flags' | 'generic';
 
 const CONSOLE_PATHS: Record<ConsoleIconKey, ReactNode> = {
   workflow: (

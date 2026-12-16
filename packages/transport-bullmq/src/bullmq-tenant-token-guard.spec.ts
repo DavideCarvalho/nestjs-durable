@@ -13,32 +13,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const captured = vi.hoisted(() => ({ queueNames: [] as string[] }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn((name: string) => {
-    captured.queueNames.push(name);
-    return {
-      add: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-      getJobCounts: vi.fn().mockResolvedValue({}),
-    };
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string) => {
+      captured.queueNames.push(name);
+      return {
+        add: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+        getJobCounts: vi.fn().mockResolvedValue({}),
+      };
+    })(...args);
   }),
-  Worker: vi.fn(() => ({
-    concurrency: 1,
-    close: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-  })),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      concurrency: 1,
+      close: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    set: vi.fn().mockResolvedValue('OK'),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      set: vi.fn().mockResolvedValue('OK'),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 // Import AFTER the mocks are registered so the transport binds to the mocked bullmq/ioredis.

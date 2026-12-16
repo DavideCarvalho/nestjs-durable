@@ -3,8 +3,8 @@ import {
   STATE_STORE_CANONICAL,
   WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
-import { ExtensionRegistry } from '@dudousxd/nestjs-telescope';
 import type { ExtensionContext } from '@dudousxd/nestjs-telescope';
+import { ExtensionRegistry } from '@dudousxd/nestjs-telescope';
 import { describe, expect, it } from 'vitest';
 import { durableTelescopeExtension } from './durable-telescope.extension';
 

@@ -20,15 +20,19 @@ const workers: {
 }[] = [];
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn((name: string) => ({
-    add: vi.fn(async () => undefined),
-    addBulk: vi.fn(async (jobs: Bulk['jobs']) => {
-      bulks.push({ queue: name, jobs });
-    }),
-    close: vi.fn().mockResolvedValue(undefined),
-  })),
-  Worker: vi.fn(
-    (
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string) => ({
+      add: vi.fn(async () => undefined),
+      addBulk: vi.fn(async (jobs: Bulk['jobs']) => {
+        bulks.push({ queue: name, jobs });
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((
       name: string,
       processor: (job: { data: unknown }) => Promise<unknown>,
       opts: { concurrency?: number },
@@ -43,20 +47,23 @@ vi.mock('bullmq', () => ({
           listeners.set(event, listener);
         },
       };
-    },
-  ),
+    })(...args);
+  }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    disconnect: vi.fn(),
-    // The run-queue consumer's liveness beat (see run-consumer-liveness.spec.ts).
-    set: vi.fn().mockResolvedValue('OK'),
-    del: vi.fn().mockResolvedValue(1),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      disconnect: vi.fn(),
+      // The run-queue consumer's liveness beat (see run-consumer-liveness.spec.ts).
+      set: vi.fn().mockResolvedValue('OK'),
+      del: vi.fn().mockResolvedValue(1),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport, runStartJobId, toBrokerPriority } = await import('./bullmq-transport');

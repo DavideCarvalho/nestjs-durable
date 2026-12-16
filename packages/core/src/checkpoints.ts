@@ -84,7 +84,7 @@ function startedAttemptOf(e: StepEvent): number | undefined {
  * first start after it is that attempt's first.
  */
 export function applyStepStart(cp: StepCheckpoint | null, start: StepStart): StepCheckpoint | null {
-  if (!cp || cp.kind !== 'remote' || cp.status !== 'pending' || cp.stepId !== start.stepId) {
+  if (cp?.kind !== 'remote' || cp.status !== 'pending' || cp.stepId !== start.stepId) {
     return null;
   }
   // A start of an older dispatch (a job the engine already presumed lost and re-dispatched) is not

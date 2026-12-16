@@ -5,10 +5,10 @@ import type {
   RunWaitLink,
 } from '../client/durable-client';
 import { CopyButton } from './StepDetailPanel';
-import { workflowHash } from './WorkflowLifecycle';
 import { Badge as Chip } from './ui/badge';
 import { Button } from './ui/button';
 import { cn } from './ui/cn';
+import { workflowHash } from './WorkflowLifecycle';
 
 /** The tag a settled run carries while its lifecycle event is still owed to some subscriber. */
 export const LIFECYCLE_PENDING_TAG = 'durable:lifecycle:pending';

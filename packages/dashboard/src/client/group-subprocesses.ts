@@ -66,7 +66,7 @@ export function groupSubProcesses(events: StepEvent[]): {
     // reduce, not Math.min(...spread): a noisy sub can have tens of thousands of log events,
     // which would overflow the call-stack argument limit.
     const startedAt = stamps.length
-      ? stamps.reduce((a, b) => (b < a ? b : a), Number.POSITIVE_INFINITY)
+      ? stamps.reduce((a, b) => Math.min(b, a), Number.POSITIVE_INFINITY)
       : undefined;
     const fromData = durationFromData(sub.terminal?.data);
     // Duration is known only when there's a non-terminal stamp to measure from; a terminal-only

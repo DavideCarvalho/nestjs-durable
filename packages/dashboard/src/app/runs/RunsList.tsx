@@ -2,18 +2,18 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { EmptyState } from '../../aviary-kit/blocks/empty-state';
 import { Skeleton } from '../../aviary-kit/ui/skeleton';
-import { type GroupHealth, type WorkflowRun, deriveRunState } from '../../client/durable-client';
+import { deriveRunState, type GroupHealth, type WorkflowRun } from '../../client/durable-client';
 import {
-  type OriginFilter,
-  UNKNOWN_ORIGIN_TITLE,
   type emptyRunsNotice,
   knownOrigin,
+  type OriginFilter,
   originLabel,
+  UNKNOWN_ORIGIN_TITLE,
 } from '../../client/run-origin';
 import { shouldLoadMore } from '../load-more';
 import { runRowKey } from '../run-list-identity';
 import { StatusBadge as Badge, LogoMark, relTime } from '../run-status';
-import { Badge as Chip, badgeVariants } from '../ui/badge';
+import { badgeVariants, Badge as Chip } from '../ui/badge';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 
@@ -141,9 +141,9 @@ const RunRow = memo(function RunRow({
       {run.tags && run.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {run.tags.map((t) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: a nested <button> is invalid inside the row's own button — the row stays the keyboard target, the tag is a pointer shortcut for the same filter the sidebar field applies
-            <span
+            <Chip
               key={t}
+              variant="outline"
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectTag(t);
@@ -154,7 +154,7 @@ const RunRow = memo(function RunRow({
               )}
             >
               #{t}
-            </span>
+            </Chip>
           ))}
         </div>
       )}

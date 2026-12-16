@@ -1,14 +1,21 @@
 import {
   type AttributeFilter,
+  attributePredicateOperands,
+  axisIsRunColumn,
   type BufferedSignalRow,
   type CheckpointNameKind,
   type CheckpointQuery,
   type CheckpointStat,
   type ChildWait,
+  clearTerminalSingletonAdmission,
   LIFECYCLE_REGISTRY_WORKFLOW,
+  mergeRunFacetRows,
+  mergeRunValueFacetRows,
+  normalizeAttributeRows,
   type OwnedLeaseReclaim,
-  RUN_VALUE_FACET_SCAN,
+  parseDuration,
   type RetentionPolicy,
+  RUN_VALUE_FACET_SCAN,
   type RunFacetQuery,
   type RunFacetRow,
   type RunQuery,
@@ -16,10 +23,12 @@ import {
   type RunValueAxis,
   type RunValueFacetOptions,
   type RunValueFacetRow,
-  SINGLETON_ACTIVE_STATUSES,
-  SINGLETON_LOCK_CHUNK,
+  retentionKeeps,
+  runValueFacetsFromRuns,
   type ScheduleQuery,
   type ScheduleRecord,
+  SINGLETON_ACTIVE_STATUSES,
+  SINGLETON_LOCK_CHUNK,
   type SignalWaiter,
   type StateStore,
   type StepCheckpoint,
@@ -27,21 +36,12 @@ import {
   type StepEvent,
   type StepResultSettlement,
   type StepSettlement,
-  TERMINAL_RUN_STATUSES,
-  type WorkflowRun,
-  attributePredicateOperands,
-  axisIsRunColumn,
-  clearTerminalSingletonAdmission,
-  mergeRunFacetRows,
-  mergeRunValueFacetRows,
-  normalizeAttributeRows,
-  parseDuration,
-  retentionKeeps,
-  runValueFacetsFromRuns,
   settleResultsWithPlainCalls,
   singletonAdmissionDenialPatch,
   singletonAdmissionTags,
   singletonClaimantIds,
+  TERMINAL_RUN_STATUSES,
+  type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import {
   Between,
@@ -49,6 +49,7 @@ import {
   type DataSource,
   type EntityManager,
   type EntityMetadata,
+  type FindOptionsSelect,
   type FindOptionsWhere,
   In,
   IsNull,
@@ -56,11 +57,13 @@ import {
   LessThanOrEqual,
   Like,
   MoreThan,
+  type QueryDeepPartialEntity,
   type Repository,
   type SelectQueryBuilder,
 } from 'typeorm';
-import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
-import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
+
+type ColumnMetadata = EntityMetadata['columns'][number];
+
 import {
   BufferedEventEntity,
   BufferedSignalEntity,
@@ -462,7 +465,7 @@ export class TypeOrmStateStore implements StateStore {
 
   async getCheckpointsForSettle(runId: string, seqs: number[]): Promise<StepCheckpoint[]> {
     const repo = this.checkpoints();
-    const select = this.checkpointColumnsWithoutInput();
+    const select = this.checkpointSelectWithoutInput();
     const unique = [...new Set(seqs)];
     const rows: StepCheckpointEntity[] = [];
     for (let at = 0; at < unique.length; at += 500) {
@@ -474,10 +477,12 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   /** Every checkpoint property but `input`, for a read that leaves the column out. */
-  private checkpointColumnsWithoutInput(): (keyof StepCheckpointEntity)[] {
-    return this.checkpoints()
-      .metadata.columns.map((column) => column.propertyName)
-      .filter((name) => name !== 'input') as (keyof StepCheckpointEntity)[];
+  private checkpointSelectWithoutInput(): FindOptionsSelect<StepCheckpointEntity> {
+    const select: Record<string, boolean> = {};
+    for (const column of this.checkpoints().metadata.columns) {
+      if (column.propertyName !== 'input') select[column.propertyName] = true;
+    }
+    return select as FindOptionsSelect<StepCheckpointEntity>;
   }
 
   async saveCheckpoint(checkpoint: StepCheckpoint): Promise<void> {
@@ -848,7 +853,9 @@ export class TypeOrmStateStore implements StateStore {
     // the DB does the filtering AND the LIMIT/OFFSET — no full scan + in-process filter. ANDed: a run
     // must satisfy every filter, so one EXISTS per filter.
     if (query.attributes?.length) {
-      query.attributes.forEach((f, i) => this.applyAttributeExists(qb, f, i));
+      query.attributes.forEach((f, i) => {
+        this.applyAttributeExists(qb, f, i);
+      });
     }
     return qb;
   }
@@ -1027,7 +1034,7 @@ export class TypeOrmStateStore implements StateStore {
   async listCheckpointsForReplay(runId: string): Promise<StepCheckpoint[]> {
     const repo = this.checkpoints();
     const rows = await repo.find({
-      select: this.checkpointColumnsWithoutInput(),
+      select: this.checkpointSelectWithoutInput(),
       where: { runId },
       order: { seq: 'ASC' },
     });
@@ -1036,7 +1043,7 @@ export class TypeOrmStateStore implements StateStore {
     const inputs = new Map<number, unknown>();
     for (let at = 0; at < open.length; at += 500) {
       const found = await repo.find({
-        select: ['seq', 'input'],
+        select: { seq: true, input: true },
         where: { runId, seq: In(open.slice(at, at + 500)) },
       });
       for (const row of found) inputs.set(row.seq, row.input);

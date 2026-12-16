@@ -2,9 +2,9 @@ import type { RunningWorker } from '@dudousxd/durable-worker';
 import { DurableWorkflow, type WorkflowCtx } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { Workflow } from './decorators';
+import { DurableModule } from './durable.module';
 import { DurableStartClient } from './durable-start-client';
 import { RUN_REDIS_WORKER } from './durable-worker.module';
-import { DurableModule } from './durable.module';
 
 @Workflow({ name: 'tenant-invoice', version: '1' })
 class TenantInvoiceWorkflow extends DurableWorkflow {

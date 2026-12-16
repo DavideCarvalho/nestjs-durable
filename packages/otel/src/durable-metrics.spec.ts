@@ -2,9 +2,9 @@ import {
   FatalError,
   InMemoryStateStore,
   InMemoryTransport,
-  WorkflowEngine,
   lifecycleRunId,
   runCompletedEvent,
+  WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import { attachDurableMetrics } from './durable-metrics';

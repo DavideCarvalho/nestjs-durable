@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Workflow } from './decorators';
 import { DurableModule } from './durable.module';
 // The facade: everything the scheduling docs use comes from the one NestJS package.
-import { type ScheduledWorkflow, WorkflowEngine, runSchedules, scheduleRunIdAt } from './index';
+import { runSchedules, type ScheduledWorkflow, scheduleRunIdAt, WorkflowEngine } from './index';
 
 @Workflow({ name: 'beat', version: '1' })
 class BeatWorkflow {

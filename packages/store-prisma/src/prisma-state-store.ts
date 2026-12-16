@@ -1,13 +1,20 @@
 import {
   type AttributeFilter,
+  attributePredicateOperands,
+  axisIsRunColumn,
   type CheckpointNameKind,
   type CheckpointQuery,
   type CheckpointStat,
   type ChildWait,
+  clearTerminalSingletonAdmission,
   LIFECYCLE_REGISTRY_WORKFLOW,
+  mergeRunFacetRows,
+  mergeRunValueFacetRows,
+  normalizeAttributeRows,
   type OwnedLeaseReclaim,
-  RUN_VALUE_FACET_SCAN,
+  parseDuration,
   type RetentionPolicy,
+  RUN_VALUE_FACET_SCAN,
   type RunFacetQuery,
   type RunFacetRow,
   type RunQuery,
@@ -15,10 +22,12 @@ import {
   type RunValueAxis,
   type RunValueFacetOptions,
   type RunValueFacetRow,
-  SINGLETON_ACTIVE_STATUSES,
-  SINGLETON_LOCK_CHUNK,
+  retentionKeeps,
+  runValueFacetsFromRuns,
   type ScheduleQuery,
   type ScheduleRecord,
+  SINGLETON_ACTIVE_STATUSES,
+  SINGLETON_LOCK_CHUNK,
   type SignalWaiter,
   type StateStore,
   type StepCheckpoint,
@@ -27,21 +36,12 @@ import {
   type StepResultSettlement,
   type StepSettlement,
   type BufferedSignalRow as StoreBufferedSignalRow,
-  TERMINAL_RUN_STATUSES,
-  type WorkflowRun,
-  attributePredicateOperands,
-  axisIsRunColumn,
-  clearTerminalSingletonAdmission,
-  mergeRunFacetRows,
-  mergeRunValueFacetRows,
-  normalizeAttributeRows,
-  parseDuration,
-  retentionKeeps,
-  runValueFacetsFromRuns,
   settleResultsWithPlainCalls,
   singletonAdmissionDenialPatch,
   singletonAdmissionTags,
   singletonClaimantIds,
+  TERMINAL_RUN_STATUSES,
+  type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 
 /**
@@ -1595,7 +1595,11 @@ function toCheckpointStat(
   const fallback = unenqueued.get(bucketKey(r.parallelGroup, r.status));
   const enqueued = r._min.enqueuedAt;
   const minEnqueuedAt =
-    enqueued && fallback ? (enqueued < fallback ? enqueued : fallback) : (enqueued ?? fallback);
+    enqueued && fallback
+      ? enqueued.getTime() < fallback.getTime()
+        ? enqueued
+        : fallback
+      : (enqueued ?? fallback);
   return {
     group: r.parallelGroup,
     status: r.status as StepCheckpoint['status'],

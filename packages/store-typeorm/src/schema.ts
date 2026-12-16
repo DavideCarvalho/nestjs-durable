@@ -2,18 +2,18 @@ import type { DataSource } from 'typeorm';
 import {
   BufferedEventEntity,
   BufferedSignalEntity,
+  durableSchemaName,
   RunAttributeEntity,
   ScheduleEntity,
   SignalIdEntity,
   SignalWaiterEntity,
   StepCheckpointEntity,
   WorkflowRunEntity,
-  durableSchemaName,
 } from './entities';
 import {
+  ensurePgLifecyclePendingIndex,
   LIFECYCLE_PENDING_INDEX,
   LIFECYCLE_PENDING_LIKE,
-  ensurePgLifecyclePendingIndex,
 } from './lifecycle-index';
 
 /** The JSON-blob columns per table (keyed by table name) that hold free-form payloads and so must

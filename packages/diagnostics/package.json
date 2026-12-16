@@ -29,8 +29,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.94.0 <1.0.0",
-    "@dudousxd/nestjs-diagnostics": ">=0.3.0 <1.0.0",
+    "@dudousxd/nestjs-diagnostics": ">=0.3.0 <2.0.0",
+    "@dudousxd/nestjs-durable-core": ">=0.94.0 <2.0.0",
     "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0",
     "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0",
     "reflect-metadata": "^0.2.0"
@@ -47,24 +47,24 @@
     }
   },
   "devDependencies": {
-    "@dudousxd/nestjs-diagnostics": "0.9.0",
+    "@dudousxd/nestjs-diagnostics": "^0.13.0",
     "@dudousxd/nestjs-durable": "workspace:^",
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-dashboard": "workspace:^",
     "@dudousxd/nestjs-durable-store-typeorm": "workspace:^",
     "@dudousxd/nestjs-durable-transport-db": "workspace:^",
-    "@nestjs/common": "12.0.1",
-    "@nestjs/core": "12.0.1",
-    "@nestjs/platform-express": "12.0.1",
-    "@nestjs/testing": "12.0.1",
-    "@testcontainers/postgresql": "10.18.0",
-    "pg": "8.13.1",
-    "reflect-metadata": "0.2.2",
-    "tsup": "8.3.5",
-    "typeorm": "0.3.31",
-    "typescript": "5.9.3",
-    "vite": "5.4.21",
-    "vite-node": "2.1.9"
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/core": "^12.7.0",
+    "@nestjs/platform-express": "12.7.1",
+    "@nestjs/testing": "12.7.1",
+    "@testcontainers/postgresql": "12.2.3",
+    "pg": "8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "tsup": "9.0.0",
+    "typeorm": "1.1.4",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vite-node": "6.0.0"
   },
   "module": "./dist/index.js",
   "exports": {

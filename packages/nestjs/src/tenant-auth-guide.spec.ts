@@ -1,6 +1,6 @@
 // The "Authenticate tenants" guide's examples (`tenant-auth-examples/`), run for real: a JwtService
 // from @nestjs/jwt, and an OIDC provider served by a local HTTP server (JWKS + token endpoint).
-import { type Server, createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   type Heartbeat,
@@ -13,7 +13,7 @@ import {
 } from '@dudousxd/nestjs-durable-core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DurableModule, type DurableModuleOptions } from './durable.module';
 import { hmacTenantVerifier, signTenantToken } from './index';

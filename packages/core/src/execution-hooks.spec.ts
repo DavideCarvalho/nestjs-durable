@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkflowEngine } from './engine';
 import {
-  type DurableExecution,
   clearDurableExecutionWrappers,
+  type DurableExecution,
   hasDurableExecutionWrappers,
   runDurableExecution,
   useDurableExecution,

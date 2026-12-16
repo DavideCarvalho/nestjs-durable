@@ -19,16 +19,16 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  anyAuthorize,
+  authorizeByToken,
   CONSOLE_AUTHORIZE_MISSING_WARNING,
   CONSOLE_GATE,
   type ConsoleAuthorize,
   type ConsoleAuthorizeResult,
   type ConsoleAuthorizer,
-  UseConsoleAuthorize,
-  anyAuthorize,
-  authorizeByToken,
   normalizeConsoleResult,
   resolveConsoleAuthorize,
+  UseConsoleAuthorize,
 } from './console-authorize.js';
 import { DurableApiControllerBase } from './durable-api.controller.js';
 import { DurableDashboardModule } from './durable-dashboard.module.js';

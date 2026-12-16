@@ -1,7 +1,7 @@
 import type { DurableWorkerRuntime } from '@dudousxd/durable-worker';
 import { type AnnouncedWorkflowOptions, parseDuration } from '@dudousxd/nestjs-durable-core';
 import type { MetadataScanner } from '@nestjs/core';
-import { type WorkflowMeta, getOnEvents } from './decorators';
+import { getOnEvents, type WorkflowMeta } from './decorators';
 import type { WorkflowInstance } from './discovery-helpers';
 import { onErrorHandlersOf } from './on-error-handlers';
 import { workflowIo } from './workflow-io';

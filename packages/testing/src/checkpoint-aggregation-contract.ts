@@ -1,18 +1,18 @@
 import {
-  type CheckpointStat,
-  type FanPageQuery,
-  SUMMARY_CHILD_LIMIT,
-  type StateStore,
-  type StepCheckpoint,
-  type WorkflowRun,
   aggregatesCheckpoints,
+  type CheckpointStat,
   checkpointStatsOf,
   childIdsOf,
+  type FanPageQuery,
   pageFan,
   pageFanFromStore,
   queryCheckpointsOf,
+  type StateStore,
+  type StepCheckpoint,
+  SUMMARY_CHILD_LIMIT,
   summarizeRunFromStore,
   summarizeTimeline,
+  type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import { expect } from 'vitest';
 

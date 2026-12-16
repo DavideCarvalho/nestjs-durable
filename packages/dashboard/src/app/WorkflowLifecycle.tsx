@@ -4,10 +4,10 @@ import { PageHeader } from '../aviary-kit/blocks/page-header';
 import { Panel } from '../aviary-kit/blocks/panel';
 import { Skeleton } from '../aviary-kit/ui/skeleton';
 import {
+  durableClient,
   type LifecycleSubscriptionLink,
   type WorkflowLifecycleLinks,
   type WorkflowLifecyclePage,
-  durableClient,
 } from '../client/durable-client';
 import { Badge as Chip } from './ui/badge';
 

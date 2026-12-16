@@ -10,11 +10,11 @@ import { CheckIcon, ServerIcon } from '../../aviary-kit/icons';
 import { PageBody } from '../../aviary-kit/shell/app-shell';
 import { Badge } from '../../aviary-kit/ui/badge';
 import { Skeleton } from '../../aviary-kit/ui/skeleton';
-import { type GroupHealth, durableClient } from '../../client/durable-client';
-import { type PartitionView, groupByPartition } from '../../client/group-by-partition';
-import { type WorkerView, pivotByWorker } from '../../client/pivot-by-worker';
+import { durableClient, type GroupHealth } from '../../client/durable-client';
+import { groupByPartition, type PartitionView } from '../../client/group-by-partition';
+import { pivotByWorker, type WorkerView } from '../../client/pivot-by-worker';
 import { type HealthSummary, summarizeHealth } from '../../client/summarize-health';
-import { WorkerStatusCells, relAgoMs } from './WorkerStatusCells';
+import { relAgoMs, WorkerStatusCells } from './WorkerStatusCells';
 
 /**
  * Workers (MONITOR): the fleet behind the console. Route-by-handler makes every `@Workflow`/`@Step`

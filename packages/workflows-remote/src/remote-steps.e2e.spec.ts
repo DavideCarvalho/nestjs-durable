@@ -14,8 +14,8 @@ import {
   WorkflowClient,
   type WorkflowContext,
   WorkflowEvents,
-  WorkflowWorker,
   WorkflowsModule,
+  WorkflowWorker,
 } from '@nestjs/workflows';
 import { EventEmitter2 } from 'eventemitter2';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -173,7 +173,9 @@ describe('remoteStep on @nestjs/workflows', () => {
     const instance = await client.getStatus('c-declined', { journal: true });
     expect(instance?.status).toBe('completed');
     expect(instance?.output).toMatchObject({ ok: false });
-    expect((instance?.output as { error: string }).error).toContain('card declined');
+    expect(instance).toBeDefined();
+    if (!instance) throw new Error('missing instance');
+    expect((instance.output as { error: string }).error).toContain('card declined');
     expect(calls.declined).toBe(1);
     expect(instance?.journal?.find((e) => e.name === 'declined:failed')?.status).toBe('failed');
   });
@@ -190,7 +192,9 @@ describe('remoteStep on @nestjs/workflows', () => {
     await first.client.start(CheckoutWorkflow, { handler: 'charge' }, { id: 'c-two' });
     await first.settle();
     const instance = await first.client.getStatus('c-two');
-    expect((instance?.output as { error: string }).error).toContain('more than one');
+    expect(instance).toBeDefined();
+    if (!instance) throw new Error('missing c-two');
+    expect((instance.output as { error: string }).error).toContain('more than one');
     expect(calls.charge).toBeUndefined();
     await closeSecond?.();
     close = closeFirst;
@@ -215,6 +219,8 @@ describe('remoteStep on @nestjs/workflows', () => {
     await settle();
     const instance = await client.getStatus('c-slow');
     expect(instance?.status).toBe('completed');
-    expect((instance?.output as { error: string }).error).toContain('timed out');
+    expect(instance).toBeDefined();
+    if (!instance) throw new Error('missing c-slow');
+    expect((instance.output as { error: string }).error).toContain('timed out');
   });
 });

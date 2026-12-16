@@ -1,8 +1,8 @@
 import { CreateQueueCommand, ListQueuesCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
-  STEP_FAN_STEP,
   runRunDispatchContract,
   runStepFanResultsContract,
+  STEP_FAN_STEP,
 } from '@dudousxd/nestjs-durable-testing';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import { afterAll, beforeAll } from 'vitest';

@@ -20,8 +20,8 @@ import {
   resolveConsoleViewer,
 } from './console-shell.js';
 import {
-  DURABLE_CONSOLE_ID,
   consoleSwitcherConfig,
+  DURABLE_CONSOLE_ID,
   readAviaryConsoles,
 } from './console-switcher.js';
 import { DASHBOARD_API_PATH, DASHBOARD_BASE_PATH, DASHBOARD_SHELL } from './tokens.js';

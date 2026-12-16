@@ -1,4 +1,4 @@
-import type { RunRedisWorkerOptions, RunningWorker } from '@dudousxd/durable-worker';
+import type { RunningWorker, RunRedisWorkerOptions } from '@dudousxd/durable-worker';
 import {
   DurableWorkflow,
   type StepInvocation,
@@ -9,9 +9,9 @@ import { Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { z } from 'zod';
 import { DeadLetter, Step, Workflow } from './decorators';
+import { DurableModule } from './durable.module';
 import { DurableStartClient } from './durable-start-client';
 import { RUN_REDIS_WORKER } from './durable-worker.module';
-import { DurableModule } from './durable.module';
 import { Entity, On } from './entity';
 import { StepInterceptor } from './step-interceptor';
 

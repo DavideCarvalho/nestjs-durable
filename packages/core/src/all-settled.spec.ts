@@ -74,7 +74,10 @@ describe('ctx.allSettled over child workflows', () => {
     await startRun(engine, 'file', {}, 'p');
     await until(async () => (await store.getRun('p'))?.status === 'completed');
 
-    const [invalid, down] = (await store.getRun('p'))?.output as Settled<number>[];
+    const run = await store.getRun('p');
+    expect(run).toBeDefined();
+    if (!run) throw new Error('missing run p');
+    const [invalid, down] = run.output as Settled<number>[];
     expect(invalid).toMatchObject({
       status: 'rejected',
       code: 'invalid_line',
@@ -247,7 +250,10 @@ describe('ctx.allSettled over a @Step', () => {
     await startRun(engine, 'file', {}, 'p');
     await until(async () => (await store.getRun('p'))?.status === 'completed');
 
-    expect(((await store.getRun('p'))?.output as Settled<number>[])[1]).toMatchObject({
+    const run = await store.getRun('p');
+    expect(run).toBeDefined();
+    if (!run) throw new Error('missing run p');
+    expect((run.output as Settled<number>[])[1]).toMatchObject({
       status: 'rejected',
       code: 'invalid',
       details: { path: ['amount'] },
