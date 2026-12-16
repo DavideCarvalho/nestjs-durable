@@ -72,7 +72,7 @@ beforeAll(async () => {
           username: mysql.getUsername(),
           password: mysql.getUserPassword(),
           database: mysql.getDatabase(),
-          extra: { connectionLimit: 30 },
+          extra: { connectionLimit: 30, allowPublicKeyRetrieval: true },
         });
       } catch (err) {
         backends.mysql.unavailable = `no MySQL container: ${describeErr(err)}`;
