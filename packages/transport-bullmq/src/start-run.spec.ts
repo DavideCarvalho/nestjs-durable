@@ -23,34 +23,43 @@ const capturedJobAdds: Array<{
 }> = [];
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn((name: string) => {
-    capturedQueues.push({ name });
-    return {
-      add: vi.fn(async (jobName: string, data: unknown, opts?: Record<string, unknown>) => {
-        capturedJobAdds.push({ queue: name, jobName, data, opts });
-      }),
-      close: vi.fn().mockResolvedValue(undefined),
-      getJobCounts: vi.fn().mockResolvedValue({}),
-    };
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string) => {
+      capturedQueues.push({ name });
+      return {
+        add: vi.fn(async (jobName: string, data: unknown, opts?: Record<string, unknown>) => {
+          capturedJobAdds.push({ queue: name, jobName, data, opts });
+        }),
+        close: vi.fn().mockResolvedValue(undefined),
+        getJobCounts: vi.fn().mockResolvedValue({}),
+      };
+    })(...args);
   }),
-  Worker: vi.fn((name: string, processor: (job: { data: unknown }) => Promise<unknown>) => {
-    capturedWorkers.push({ name });
-    capturedProcessor = processor;
-    return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined) };
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string, processor: (job: { data: unknown }) => Promise<unknown>) => {
+      capturedWorkers.push({ name });
+      capturedProcessor = processor;
+      return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined) };
+    })(...args);
   }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    set: vi.fn().mockResolvedValue('OK'),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      set: vi.fn().mockResolvedValue('OK'),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport } = await import('./bullmq-transport');

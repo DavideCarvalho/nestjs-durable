@@ -3,66 +3,67 @@
  * adonis, nestjs (aviary) and python durable SDKs. Pure logic, no transport: the worker/control-plane
  * wiring feeds live descriptors in and acts on the result.
  */
-export {
-  CURRENT_PROTOCOL_VERSION,
-  LEGACY_V1_PROTOCOL,
-  LEGACY_V1_CAPABILITIES,
-  type WorkerDescriptor,
-  type RawWorkerDescriptor,
-  type WorkerLifecycle,
-  type WorkflowRegistration,
-  type HeartbeatStatus,
-  type AnnouncedSchedule,
-  type AnnouncedWorkflowOptions,
-  type ScheduleAnnouncement,
-  describeWorker,
-  descriptorHash,
-  heartbeatStatus,
-  isLegacyDescriptor,
-  normalizeDescriptor,
-} from './descriptor';
+
 export {
   type AnnouncedWorkflow,
   type AnnouncementEvidence,
-  type Disagreement,
-  type HeartbeatSighting,
-  type WorkflowAnnouncement,
   aggregateAnnouncements,
   announcementsOf,
   coveredTokens,
+  type Disagreement,
+  type HeartbeatSighting,
   observedAnnouncements,
+  type WorkflowAnnouncement,
 } from './announced';
 export {
+  type AnnouncedSchedule,
+  type AnnouncedWorkflowOptions,
+  CURRENT_PROTOCOL_VERSION,
+  describeWorker,
+  descriptorHash,
+  type HeartbeatStatus,
+  heartbeatStatus,
+  isLegacyDescriptor,
+  LEGACY_V1_CAPABILITIES,
+  LEGACY_V1_PROTOCOL,
+  normalizeDescriptor,
+  type RawWorkerDescriptor,
+  type ScheduleAnnouncement,
+  type WorkerDescriptor,
+  type WorkerLifecycle,
+  type WorkflowRegistration,
+} from './descriptor';
+export {
+  buildWorkflowDirectory,
   DEFAULT_PARTITION,
   type PartitionSighting,
-  type WorkflowDirectory,
-  buildWorkflowDirectory,
   partitionOfToken,
+  type WorkflowDirectory,
 } from './directory';
 export {
+  type BlockedDispatch,
+  controlPlaneDescriptor,
+  type DispatchDiagnostics,
+  type DispatchPlan,
+  planDispatch,
+  type RoutableDispatch,
+  WorkflowBlocked,
+} from './dispatch-routing';
+export {
+  type NegotiateOptions,
   type NegotiationOutcome,
   type NegotiationReason,
   type NegotiationResult,
-  type NegotiateOptions,
   negotiate,
 } from './negotiate';
 export {
-  type CapabilityRequirement,
-  type RoutableResolution,
   type BlockedResolution,
+  type CapabilityRequirement,
+  canRoute,
+  capableWorkers,
+  missingCapabilities,
+  type RoutableResolution,
   type RoutingResolution,
   requiredCapabilities,
-  canRoute,
-  missingCapabilities,
-  capableWorkers,
   resolveRouting,
 } from './routing';
-export {
-  type DispatchDiagnostics,
-  type RoutableDispatch,
-  type BlockedDispatch,
-  type DispatchPlan,
-  WorkflowBlocked,
-  controlPlaneDescriptor,
-  planDispatch,
-} from './dispatch-routing';

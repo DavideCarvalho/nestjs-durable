@@ -3,17 +3,17 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LifecycleDelivery } from '../client/durable-client';
 import { deriveRunState } from '../client/durable-client';
+import { runWaitTargetOfStep } from './child-link';
 import {
+  deliveryNote,
+  formatSpan,
   LIFECYCLE_PENDING_TAG,
   LifecycleDeliveries,
   LifecyclePendingFilter,
   LifecycleSourceLine,
   RunWaits,
-  deliveryNote,
-  formatSpan,
   withTriggerErrors,
 } from './RunLifecycle';
-import { runWaitTargetOfStep } from './child-link';
 
 // No jest-dom in this package (see `open-console.spec.tsx`): assertions read plain DOM properties.
 

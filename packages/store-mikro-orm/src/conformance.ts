@@ -1,6 +1,6 @@
 import type { StateStoreContext } from '@dudousxd/nestjs-durable-testing';
 import type { MikroORM, Options } from '@mikro-orm/core';
-import { ENTITIES, durableEntities } from './entities';
+import { durableEntities, ENTITIES } from './entities';
 import { MikroOrmStateStore } from './mikro-orm-state-store';
 
 /** Init a MikroORM instance from `options` using the supplied driver's `MikroORM.init`. Kept generic

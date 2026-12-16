@@ -1,5 +1,6 @@
 import {
   InMemoryStateStore,
+  isWorkflowControlFlowSignal,
   REMOTE_WORKFLOW_FEATURES,
   type RemoteTask,
   SignalTimeoutError,
@@ -9,7 +10,6 @@ import {
   WorkflowEngine,
   type WorkflowExecutor,
   type WorkflowRun,
-  isWorkflowControlFlowSignal,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it, vi } from 'vitest';
 import { StepFailed, toError } from './errors';

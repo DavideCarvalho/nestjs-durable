@@ -11,7 +11,7 @@ import {
   type WorkflowInputOf,
   workflowName,
 } from '@dudousxd/nestjs-durable-core';
-import { WorkflowsRunGateway, toWorkflowRun } from '@dudousxd/nestjs-durable-workflows-gateway';
+import { toWorkflowRun, WorkflowsRunGateway } from '@dudousxd/nestjs-durable-workflows-gateway';
 import { type DynamicModule, Inject, Injectable, Module } from '@nestjs/common';
 import { WorkflowClient, WorkflowEvents, type WorkflowStatus } from '@nestjs/workflows';
 import { StoreRunGateway } from '../store-run-gateway';

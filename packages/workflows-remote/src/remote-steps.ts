@@ -3,7 +3,6 @@ import {
   type DynamicModule,
   Inject,
   Injectable,
-  Logger,
   Module,
   type OnModuleDestroy,
   type OnModuleInit,
@@ -116,7 +115,6 @@ export interface DurableRemoteStepsOptions {
 /** Injectable form of {@link remoteStep}; also consumes the transport's results. */
 @Injectable()
 export class RemoteSteps implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger('DurableRemoteSteps');
   private readonly transport: Transport;
 
   constructor(

@@ -1,8 +1,8 @@
 import { BaseFilter, Filterable } from '@dudousxd/nestjs-filter';
 import { Injectable } from '@nestjs/common';
 import { DurableRun } from './durable-run.js';
-import type { RunQueryDraft } from './run-query-draft.js';
 import { RUN_QUERY_ADAPTER } from './run-query.adapter.js';
+import type { RunQueryDraft } from './run-query-draft.js';
 
 /**
  * The console's run filter.

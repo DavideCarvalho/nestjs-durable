@@ -13,13 +13,17 @@ const workers: {
 }[] = [];
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn(() => ({
-    add: vi.fn(async () => undefined),
-    addBulk: vi.fn(async () => undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-  })),
-  Worker: vi.fn(
-    (
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      add: vi.fn(async () => undefined),
+      addBulk: vi.fn(async () => undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((
       name: string,
       processor: (job: { data: unknown }) => Promise<unknown>,
       opts: { concurrency?: number },
@@ -30,27 +34,30 @@ vi.mock('bullmq', () => ({
         close: vi.fn().mockResolvedValue(undefined),
         on: vi.fn(),
       };
-    },
-  ),
+    })(...args);
+  }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    disconnect: vi.fn(),
-    set: vi.fn(async (key: string, value: string) => {
-      keys.set(key, value);
-      return 'OK';
-    }),
-    del: vi.fn(async (key: string) => (keys.delete(key) ? 1 : 0)),
-    scan: vi.fn(async (_cursor: string, _match: 'MATCH', pattern: string) => {
-      const prefix = pattern.slice(0, -1); // `<prefix>*`
-      return ['0', [...keys.keys()].filter((k) => k.startsWith(prefix))];
-    }),
-    mget: vi.fn(async (...wanted: string[]) => wanted.map((k) => keys.get(k) ?? null)),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      disconnect: vi.fn(),
+      set: vi.fn(async (key: string, value: string) => {
+        keys.set(key, value);
+        return 'OK';
+      }),
+      del: vi.fn(async (key: string) => (keys.delete(key) ? 1 : 0)),
+      scan: vi.fn(async (_cursor: string, _match: 'MATCH', pattern: string) => {
+        const prefix = pattern.slice(0, -1); // `<prefix>*`
+        return ['0', [...keys.keys()].filter((k) => k.startsWith(prefix))];
+      }),
+      mget: vi.fn(async (...wanted: string[]) => wanted.map((k) => keys.get(k) ?? null)),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport } = await import('./bullmq-transport');

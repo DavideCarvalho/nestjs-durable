@@ -20,40 +20,49 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn((name: string) => {
-    captured.queueNames.push(name);
-    return {
-      add: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-      getJobCounts: vi.fn().mockResolvedValue({}),
-    };
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string) => {
+      captured.queueNames.push(name);
+      return {
+        add: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+        getJobCounts: vi.fn().mockResolvedValue({}),
+      };
+    })(...args);
   }),
-  Worker: vi.fn((name: string) => {
-    captured.workerNames.push(name);
-    return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined), on: vi.fn() };
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((name: string) => {
+      captured.workerNames.push(name);
+      return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined), on: vi.fn() };
+    })(...args);
   }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn((channel: string) => {
-      captured.publishChannels.push(channel);
-      return Promise.resolve(1);
-    }),
-    set: vi.fn((key: string) => {
-      captured.setKeys.push(key);
-      return Promise.resolve('OK');
-    }),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn((_cursor: string, _matchKw: string, pattern: string) => {
-      captured.scanMatches.push(pattern);
-      return Promise.resolve(['0', []]);
-    }),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn((channel: string) => {
+        captured.publishChannels.push(channel);
+        return Promise.resolve(1);
+      }),
+      set: vi.fn((key: string) => {
+        captured.setKeys.push(key);
+        return Promise.resolve('OK');
+      }),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn((_cursor: string, _matchKw: string, pattern: string) => {
+        captured.scanMatches.push(pattern);
+        return Promise.resolve(['0', []]);
+      }),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 // Import AFTER the mocks are registered so the transport binds to the mocked bullmq/ioredis.

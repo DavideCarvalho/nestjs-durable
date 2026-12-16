@@ -13,33 +13,42 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  */
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn(() => ({
-    add: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-    getJobCounts: vi.fn().mockResolvedValue({}),
-  })),
-  Worker: vi.fn(() => ({
-    concurrency: 1,
-    close: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-  })),
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      add: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      getJobCounts: vi.fn().mockResolvedValue({}),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      concurrency: 1,
+      close: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    status: 'ready',
-    publish: vi.fn().mockResolvedValue(1),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    unsubscribe: vi.fn().mockResolvedValue(undefined),
-    set: vi.fn().mockResolvedValue('OK'),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    ping: vi.fn().mockResolvedValue('PONG'),
-    on: vi.fn(),
-    once: vi.fn(),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      status: 'ready',
+      publish: vi.fn().mockResolvedValue(1),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+      set: vi.fn().mockResolvedValue('OK'),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      ping: vi.fn().mockResolvedValue('PONG'),
+      on: vi.fn(),
+      once: vi.fn(),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 // Import AFTER the mocks are registered so the transport binds to the mocked bullmq/ioredis.

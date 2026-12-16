@@ -10,7 +10,7 @@ import type {
   WorkflowDecision,
   WorkflowTask,
 } from './interfaces';
-import { type OnErrorInput, assertRoutes, routeFor } from './on-error';
+import { assertRoutes, type OnErrorInput, routeFor } from './on-error';
 import { startRun } from './test-helpers';
 import { InMemoryStateStore } from './testing/in-memory-state-store';
 import { InMemoryTransport } from './testing/in-memory-transport';

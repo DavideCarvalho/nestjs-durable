@@ -15,49 +15,58 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn(() => {
-    const q = {
-      add: vi.fn(async () => {
-        if (state.queueClosed) {
-          state.publishFailed = true;
-          throw new Error('Connection is closed.');
-        }
-        state.published = true;
-      }),
-      close: vi.fn(async () => {
-        state.queueClosed = true;
-      }),
-      getJobCounts: vi.fn().mockResolvedValue({}),
-    };
-    state.queue = q;
-    return q;
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => {
+      const q = {
+        add: vi.fn(async () => {
+          if (state.queueClosed) {
+            state.publishFailed = true;
+            throw new Error('Connection is closed.');
+          }
+          state.published = true;
+        }),
+        close: vi.fn(async () => {
+          state.queueClosed = true;
+        }),
+        getJobCounts: vi.fn().mockResolvedValue({}),
+      };
+      state.queue = q;
+      return q;
+    })(...args);
   }),
-  Worker: vi.fn(() => ({
-    concurrency: 1,
-    on: vi.fn(),
-    // An in-flight job that finishes after the close was requested and then publishes its result.
-    close: vi.fn(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-      await state.queue?.add('result', {}).catch(() => {});
-    }),
-  })),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      concurrency: 1,
+      on: vi.fn(),
+      // An in-flight job that finishes after the close was requested and then publishes its result.
+      close: vi.fn(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        await state.queue?.add('result', {}).catch(() => {});
+      }),
+    }))(...args);
+  }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    status: 'ready',
-    publish: vi.fn().mockResolvedValue(1),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    unsubscribe: vi.fn().mockResolvedValue(undefined),
-    set: vi.fn().mockResolvedValue('OK'),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    ping: vi.fn().mockResolvedValue('PONG'),
-    on: vi.fn(),
-    once: vi.fn(),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      status: 'ready',
+      publish: vi.fn().mockResolvedValue(1),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+      set: vi.fn().mockResolvedValue('OK'),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      ping: vi.fn().mockResolvedValue('PONG'),
+      on: vi.fn(),
+      once: vi.fn(),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport } = await import('./bullmq-transport');

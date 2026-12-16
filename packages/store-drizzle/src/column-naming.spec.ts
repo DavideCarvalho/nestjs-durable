@@ -1,4 +1,4 @@
-import { DURABLE_CANONICAL_COLUMNS, assertDurableColumns } from '@dudousxd/nestjs-durable-testing';
+import { assertDurableColumns } from '@dudousxd/nestjs-durable-testing';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { durableSchema } from './schema';

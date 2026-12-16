@@ -4,13 +4,7 @@ import { flatObjectToQueryString } from '@dudousxd/nestjs-filter-client';
 /** The fields a value picker can enumerate. `attr` lists the search-attribute KEYS in use;
  *  `attr.<key>` lists the values recorded under one of them. */
 export type RunValueField =
-  | 'workflow'
-  | 'status'
-  | 'origin'
-  | 'namespace'
-  | 'tag'
-  | `attr.${string}`
-  | 'attr';
+  'workflow' | 'status' | 'origin' | 'namespace' | 'tag' | `attr.${string}` | 'attr';
 
 /** One row of a value picker: a distinct value and how many matching runs carry it. `null` only for
  *  the axis that has an absent bucket (a run with no origin). */

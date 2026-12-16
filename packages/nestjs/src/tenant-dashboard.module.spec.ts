@@ -2,8 +2,8 @@ import type { RunReply, RunRequest, TenantEvent, Transport } from '@dudousxd/nes
 import { DashboardService, DurableDashboardModule } from '@dudousxd/nestjs-durable-dashboard';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 
 /**
  * A store-less thin-worker `runRedisWorker` fake — mirrors `fakeRunner()` in

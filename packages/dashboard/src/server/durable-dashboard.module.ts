@@ -5,8 +5,8 @@ import { ModuleRef, RouterModule } from '@nestjs/core';
 import {
   CONSOLE_AUTHORIZE_DECIDE,
   type ConsoleAuthorize,
-  UseConsoleAuthorize,
   resolveConsoleAuthorize,
+  UseConsoleAuthorize,
 } from './console-authorize.js';
 import type { ConsoleSignOutOption, ConsoleViewerResolver } from './console-shell.js';
 import { DurableConsoleRegistration, DurableConsolesController } from './console-switcher.js';
@@ -20,12 +20,12 @@ import {
   DurableUiController,
 } from './durable-ui.controller.js';
 import {
+  assertValidFederation,
   DASHBOARD_FEDERATION,
   type DurableConsoleFederation,
-  assertValidFederation,
 } from './federation.js';
-import { RUN_QUERY_ADAPTER, RunQueryAdapter } from './run-query.adapter.js';
 import { RunFilter } from './run.filter.js';
+import { RUN_QUERY_ADAPTER, RunQueryAdapter } from './run-query.adapter.js';
 import { DASHBOARD_DEV_TOOLS, DASHBOARD_SHELL } from './tokens.js';
 
 // Every controller this module mounts is open to `@nestjs/authorization`'s global guard, which

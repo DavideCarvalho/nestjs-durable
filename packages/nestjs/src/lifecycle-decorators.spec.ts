@@ -10,13 +10,13 @@ import {
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  eventBatchOf,
+  getWorkflowMeta,
   OnDurableEvent,
   OnWorkflowCompleted,
   OnWorkflowFailed,
   Workflow,
   type WorkflowMeta,
-  eventBatchOf,
-  getWorkflowMeta,
 } from './decorators';
 import { DurableModule } from './durable.module';
 import { WorkflowService } from './workflow.service';

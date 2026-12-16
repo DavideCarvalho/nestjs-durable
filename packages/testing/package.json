@@ -29,8 +29,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.1.0 <1.0.0",
-    "vitest": ">=1.0.0 <4.0.0"
+    "@dudousxd/nestjs-durable-core": ">=0.1.0 <2.0.0",
+    "vitest": ">=1.0.0 <4.0.0 || ^5.0.0"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -38,10 +38,10 @@
     }
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
-    "typescript": "5.9.3",
-    "vitest": "2.1.9",
-    "tsup": "8.3.5"
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "tsup": "9.0.0",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2"
   },
   "module": "./dist/index.js",
   "exports": {

@@ -64,27 +64,27 @@ function fakeGateway(overrides: FakeGatewayOverrides): RunGateway {
       record('topology');
       return overrides.topology ? overrides.topology() : { role: 'control-plane' };
     },
-    async getRunDetail(runId) {
+    async getRunDetail(_runId) {
       record('getRunDetail');
       return null;
     },
-    async retry(runId) {
+    async retry(_runId) {
       record('retry');
       return null;
     },
-    async cancel(runId, opts) {
+    async cancel(_runId, opts) {
       record(`cancel:${JSON.stringify(opts)}`);
       return null;
     },
-    async continue(runId) {
+    async continue(_runId) {
       record('continue');
       return null;
     },
-    async redispatchPending(runId) {
+    async redispatchPending(_runId) {
       record('redispatchPending');
       return null;
     },
-    async retryWithInput(runId, input) {
+    async retryWithInput(_runId, _input) {
       record('retryWithInput');
       return null;
     },
@@ -164,7 +164,7 @@ describe('DashboardService', () => {
   it("streamRun emits the target run's events via gateway.subscribe", () => {
     let handler: ((event: EngineEvent) => void) | undefined;
     const gateway = fakeGateway({
-      subscribe: (runId, onEvent) => {
+      subscribe: (_runId, onEvent) => {
         handler = onEvent;
         return () => {};
       },

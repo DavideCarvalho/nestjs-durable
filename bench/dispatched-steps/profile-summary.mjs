@@ -7,7 +7,9 @@ const top = Number(process.argv[3] ?? 25);
 const byId = new Map(prof.nodes.map((n) => [n.id, n]));
 const self = new Map();
 const dts = prof.timeDeltas;
-prof.samples.forEach((id, i) => self.set(id, (self.get(id) ?? 0) + (dts[i] ?? 0)));
+prof.samples.forEach((id, i) => {
+  self.set(id, (self.get(id) ?? 0) + (dts[i] ?? 0));
+});
 const pkgOf = (url) => {
   if (!url) return '(native/gc/idle)';
   const m = url.match(/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/);

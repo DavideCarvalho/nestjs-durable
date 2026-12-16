@@ -12,28 +12,37 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn(() => ({
-    add: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-    getJobCounts: vi.fn().mockResolvedValue({}),
-  })),
-  Worker: vi.fn((queueName: string, processor: (job: { data: unknown }) => Promise<void>) => {
-    captured.processors.push({ queue: queueName, processor });
-    return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined), on: vi.fn() };
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      add: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      getJobCounts: vi.fn().mockResolvedValue({}),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((queueName: string, processor: (job: { data: unknown }) => Promise<void>) => {
+      captured.processors.push({ queue: queueName, processor });
+      return { concurrency: 1, close: vi.fn().mockResolvedValue(undefined), on: vi.fn() };
+    })(...args);
   }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    status: 'ready',
-    publish: vi.fn().mockResolvedValue(1),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    set: vi.fn().mockResolvedValue('OK'),
-    on: vi.fn(),
-    once: vi.fn(),
-    disconnect: vi.fn(),
-    quit: vi.fn().mockResolvedValue('OK'),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      status: 'ready',
+      publish: vi.fn().mockResolvedValue(1),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      set: vi.fn().mockResolvedValue('OK'),
+      on: vi.fn(),
+      once: vi.fn(),
+      disconnect: vi.fn(),
+      quit: vi.fn().mockResolvedValue('OK'),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport } = await import('./bullmq-transport');

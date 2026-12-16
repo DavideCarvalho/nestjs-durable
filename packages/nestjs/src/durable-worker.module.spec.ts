@@ -1,20 +1,20 @@
 import type {
   DurableWorkerRuntime,
-  RunRedisWorkerOptions,
   RunningWorker,
+  RunRedisWorkerOptions,
 } from '@dudousxd/durable-worker';
 import type { OnErrorInput, WorkflowCtx, WorkflowTask } from '@dudousxd/nestjs-durable-core';
 import { WorkflowEngine } from '@dudousxd/nestjs-durable-core';
 import { Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { OnDurableEvent, OnError, OnWorkflowCompleted, Step, Workflow } from './decorators';
+import { DurableModule } from './durable.module';
 import { DurableStartClient } from './durable-start-client';
 import {
   DURABLE_WORKER_RUNNERS,
   DURABLE_WORKER_RUNTIME,
   RUN_REDIS_WORKER,
 } from './durable-worker.module';
-import { DurableModule } from './durable.module';
 import { WorkflowService } from './workflow.service';
 
 @Injectable()

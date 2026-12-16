@@ -9,7 +9,7 @@ import type {
   WorkflowStepEvent,
   WorkflowTask,
 } from '../interfaces';
-import { type StepHandler, runStepHandler } from '../protocol';
+import { runStepHandler, type StepHandler } from '../protocol';
 
 /** Replays one workflow turn (a {@link WorkflowTask}) into its {@link WorkflowDecision} — the stand-in
  *  for the Python `@workflow` worker that produces the turn's commands. Registered via `serveWorkflow`. */

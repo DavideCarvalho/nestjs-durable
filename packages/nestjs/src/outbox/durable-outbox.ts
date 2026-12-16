@@ -179,7 +179,7 @@ export async function applyDurableOutboxMessage(
   engine: WorkflowEngine,
   message: DurableOutboxPayload,
 ): Promise<void> {
-  if (!message || message.v !== 1) {
+  if (message?.v !== 1) {
     throw new NonRetryableMessageError(
       `unsupported durable outbox payload: ${JSON.stringify(message)?.slice(0, 200)}`,
     );

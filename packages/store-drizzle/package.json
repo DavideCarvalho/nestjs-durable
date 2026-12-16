@@ -39,22 +39,22 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.108.0 <1.0.0",
+    "@dudousxd/nestjs-durable-core": ">=0.108.0 <2.0.0",
     "drizzle-orm": "^0.36.0 || ^0.37.0 || ^0.38.0 || ^0.39.0 || ^0.40.0 || ^0.41.0 || ^0.42.0 || ^0.43.0 || ^0.44.0 || ^0.45.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
     "@dudousxd/nestjs-durable-transport-db": "workspace:^",
-    "@testcontainers/postgresql": "10.18.0",
-    "@types/better-sqlite3": "7.6.13",
-    "@types/pg": "8.11.10",
-    "better-sqlite3": "12.11.1",
-    "drizzle-orm": "0.45.3",
-    "pg": "8.13.1",
-    "postgres": "3.4.9",
-    "tsup": "8.3.5",
-    "typescript": "5.9.3"
+    "@testcontainers/postgresql": "12.2.3",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/pg": "8.23.1",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "pg": "8.23.1",
+    "postgres": "4.3.0",
+    "tsup": "9.0.0",
+    "typescript": "7.0.2"
   },
   "module": "./dist/index.js",
   "exports": {

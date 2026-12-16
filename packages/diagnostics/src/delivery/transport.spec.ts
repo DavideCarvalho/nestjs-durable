@@ -21,9 +21,9 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachDurableDiagnostics } from '../attach-durable-diagnostics';
 import {
+  createDeliveryTransport,
   DIAGNOSTICS_LISTENER_ORIGIN,
   DIAGNOSTICS_LISTENER_WORKFLOW,
-  createDeliveryTransport,
   diagnosticsRunId,
   isConfigured,
   isDiagnosticsDeliveryEvent,

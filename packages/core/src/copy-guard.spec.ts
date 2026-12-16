@@ -2,10 +2,10 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  assertSingleDurableCopy,
   DUPLICATE_COPY_DOCS,
   DuplicateDurableCopyError,
   type DurableCopyRegistry,
-  assertSingleDurableCopy,
   durableCopies,
   durableCopyRegistry,
   registerDurableCopy,

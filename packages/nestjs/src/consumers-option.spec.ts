@@ -9,8 +9,8 @@ import type {
 import { InMemoryStateStore } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { IN_APP_RUN_REDIS_WORKER, type RunRedisWorkerFn } from './in-app-worker';
 
 // `consumers: false` makes a process that boots the module — a CLI command, a REPL, a script — a pure

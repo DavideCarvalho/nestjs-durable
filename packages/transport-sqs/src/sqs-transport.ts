@@ -4,10 +4,10 @@ import {
   DeleteMessageCommand,
   GetQueueUrlCommand,
   ReceiveMessageCommand,
-  SQSClient,
-  type SQSClientConfig,
   SendMessageBatchCommand,
   SendMessageCommand,
+  SQSClient,
+  type SQSClientConfig,
 } from '@aws-sdk/client-sqs';
 import {
   type Heartbeat,
@@ -15,10 +15,10 @@ import {
   type RunConsumerOptions,
   type RunDispatch,
   type RunQueueOptions,
+  runStepHandler,
   type StepHandler,
   type StepResult,
   type Transport,
-  runStepHandler,
 } from '@dudousxd/nestjs-durable-core';
 
 /** SQS's limit on the entries of one `SendMessageBatch`. */

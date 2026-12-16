@@ -32,18 +32,22 @@
     "prisma:generate": "prisma generate --schema prisma/test.prisma"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.86.1 <1.0.0",
+    "@dudousxd/nestjs-durable-core": ">=0.86.1 <2.0.0",
     "@prisma/client": "^5.0.0 || ^6.0.0 || ^7.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
-    "@prisma/client": "6.19.3",
-    "@testcontainers/mysql": "10.18.0",
-    "@testcontainers/postgresql": "10.18.0",
-    "prisma": "6.19.3",
-    "tsup": "8.3.5",
-    "typescript": "5.9.3"
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/adapter-mariadb": "7.10.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@prisma/client-runtime-utils": "7.10.1",
+    "@testcontainers/mysql": "12.2.3",
+    "@testcontainers/postgresql": "12.2.3",
+    "prisma": "7.10.1",
+    "tsup": "9.0.0",
+    "typescript": "7.0.2"
   },
   "module": "./dist/index.js",
   "exports": {

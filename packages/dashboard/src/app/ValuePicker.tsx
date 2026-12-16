@@ -1,10 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  durableClient,
   type RunPredicates,
   type RunValueField,
   type RunValueRow,
-  durableClient,
 } from '../client/durable-client';
 import { MultiSelect, type MultiSelectOption } from './ui/multi-select';
 

@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import type { EngineEvent } from '../client/durable-client';
 import type { EventTail } from '../client/event-tail';
-import { workflowHash } from './WorkflowLifecycle';
 import { childRunIdOf } from './child-link';
 import { Badge as Chip } from './ui/badge';
 import { Button } from './ui/button';
+import { workflowHash } from './WorkflowLifecycle';
 
 /** An event's time of day in UTC with milliseconds (`14:03:07.120`), or the raw value if unparsable. */
 export function eventTime(at: string): string {

@@ -1,12 +1,13 @@
 import { execSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import {
+  checkpointStatsOf,
   type StepCheckpoint,
   WorkflowEngine,
   type WorkflowRun,
-  checkpointStatsOf,
 } from '@dudousxd/nestjs-durable-core';
 import { runStateStoreContract } from '@dudousxd/nestjs-durable-testing';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { vi } from 'vitest';
 import { PrismaStateStore } from './prisma-state-store';
 
@@ -32,13 +33,16 @@ async function prismaContractSetup(): Promise<boolean> {
   if (!prismaReady) {
     prismaReady = (async () => {
       try {
-        execSync('npx prisma db push --schema prisma/test.prisma --skip-generate', {
+        execSync('npx prisma db push --schema prisma/test.prisma', {
           cwd: resolve(__dirname, '..'),
           stdio: 'ignore',
         });
         const { PrismaClient } = await import('../generated/client/index.js');
+        const adapter = new PrismaBetterSqlite3({
+          url: `file:${resolve(__dirname, '..', 'prisma/test.db')}`,
+        });
         // Query logging lets the per-store pushdown test below capture the executed SQL.
-        sharedPrisma = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] });
+        sharedPrisma = new PrismaClient({ adapter, log: [{ emit: 'event', level: 'query' }] });
         sharedPrisma.$on('query', (e: { query: string; params: string }) => {
           prismaStatements += 1;
           prismaLog.push(`${e.query} ${e.params}`);

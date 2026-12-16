@@ -24,17 +24,17 @@ import type {
   WorkflowStepEvent,
 } from '@dudousxd/nestjs-durable-core';
 import {
-  NestedWorkflowCallError,
-  type RemoteWorkflowFeature,
-  SignalTimeoutError,
   createStepLogger,
   currentStepScope,
+  NestedWorkflowCallError,
   parseDuration,
+  type RemoteWorkflowFeature,
   remoteCallPolicyOf,
   remoteCallRetries,
   retryLocalStep,
   runInStepLogger,
   runInStepScope,
+  SignalTimeoutError,
   stepConfigOf,
   stepNameOf,
   workflowName,
@@ -47,9 +47,9 @@ import {
   NondeterminismError,
   StepFailed,
   Suspend,
+  toError,
   UnsupportedByControlPlane,
   UnsupportedOnThinWorker,
-  toError,
 } from './errors';
 
 /** Mode for the parallel ops: `waitAll` records/awaits every item then aggregates failures;
@@ -634,7 +634,7 @@ export class WorkflowContext implements WorkflowCtx {
    */
   async gather(
     items: Array<[name: string, body: StepBody<unknown>]>,
-    opts: { mode?: GatherMode } = {},
+    _opts: { mode?: GatherMode } = {},
   ): Promise<unknown[]> {
     // Reserve the contiguous seq block synchronously, in list order, before any await. This is the
     // determinism anchor: seqs are assigned by position, never by completion order.

@@ -1,7 +1,7 @@
 import type { StepLogger, WorkflowCtx } from '@dudousxd/nestjs-durable-core';
 import { DiscoveryService, MetadataScanner } from '@nestjs/core';
-import { getDurableStepMeta, getWorkflowMeta } from './decorators';
 import type { DurableStepMeta, WorkflowMeta } from './decorators';
+import { getDurableStepMeta, getWorkflowMeta } from './decorators';
 import { originOfProvider } from './origin';
 import { schemaParser } from './schema-parse';
 

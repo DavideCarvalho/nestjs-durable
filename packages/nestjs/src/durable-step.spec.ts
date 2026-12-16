@@ -3,8 +3,7 @@ import { EventEmitterTransport } from '@dudousxd/nestjs-durable-transport-event-
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
-import { Step } from './decorators';
-import { Workflow } from './decorators';
+import { Step, Workflow } from './decorators';
 import { DurableModule } from './durable.module';
 import { WorkflowService } from './workflow.service';
 

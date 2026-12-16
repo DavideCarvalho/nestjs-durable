@@ -1,9 +1,9 @@
 import {
   InMemoryStateStore,
-  type RunGateway,
-  WorkflowEngine,
   lifecycleRunId,
+  type RunGateway,
   runCompletedEvent,
+  WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import { DashboardService } from './dashboard.service.js';

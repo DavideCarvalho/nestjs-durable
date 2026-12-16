@@ -1,7 +1,7 @@
 import {
+  runStateStoreContract,
   type StateStoreContext,
   StateStoreUnavailableError,
-  runStateStoreContract,
 } from '@dudousxd/nestjs-durable-testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { drizzle } from 'drizzle-orm/node-postgres';

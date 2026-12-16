@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBoundary } from '../aviary-kit/blocks/error-boundary';
 import { ActivityIcon, ClockIcon, ServerIcon } from '../aviary-kit/icons';
-import { readShellConfig } from '../aviary-kit/shell-config';
 import { AppShell, type NavSection, PageBody } from '../aviary-kit/shell/app-shell';
+import { readShellConfig } from '../aviary-kit/shell-config';
 import { splitHash, subscribeHashUrl } from '../aviary-kit/url-state/hash-url';
 import { NuqsHashAdapter } from '../aviary-kit/url-state/nuqs-hash-adapter';
 import { AppSelector } from './AppSelector';
-import { SchedulesPanel } from './SchedulesPanel';
-import { WorkflowPage } from './WorkflowLifecycle';
 import { supports, useTopology } from './capabilities';
-import { type Route, currentRoute, pushRoute, sameRoute } from './routes';
+import { currentRoute, pushRoute, type Route, sameRoute } from './routes';
 import { LogoMark } from './run-status';
 import { RunsPage, useRunFilters } from './runs/RunsPage';
+import { SchedulesPanel } from './SchedulesPanel';
+import { WorkflowPage } from './WorkflowLifecycle';
 import { WorkersPage } from './workers/WorkersPage';
 
 /** The id of the page's JSON config block (the server's `DURABLE_DASHBOARD_CONFIG_ID`). */

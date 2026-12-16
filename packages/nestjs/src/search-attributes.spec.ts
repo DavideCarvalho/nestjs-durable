@@ -6,7 +6,7 @@ import {
 } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { z } from 'zod';
-import { Workflow, getWorkflowMeta } from './decorators';
+import { getWorkflowMeta, Workflow } from './decorators';
 import { DurableModule } from './durable.module';
 import { WorkflowService } from './workflow.service';
 

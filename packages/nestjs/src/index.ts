@@ -1,31 +1,3 @@
-export * from './attributes-of';
-export * from './context-accessor';
-export * from './decorators';
-export { DurableStartClient } from './durable-start-client';
-export * from './durable-worker.module';
-export * from './durable.module';
-export type {
-  ContractClass,
-  LazyContract,
-  TenantCredentialsContract,
-  TenantTokenOption,
-  TenantVerifierContract,
-  TenantVerifierInput,
-  TenantVerifierOption,
-} from './tenant-contracts';
-export * from './entity';
-export * from './federated-app-gateway';
-export * from './in-app-worker';
-export * from './proxy-run-gateway';
-export * from './role';
-export type { DtoClass, InferWorkflowInput, IoSchema } from './schema-parse';
-export * from './run-request-responder';
-export * from './step-interceptor';
-export * from './store-run-gateway';
-export * from './tenant-event-republisher';
-export * from './tokens';
-export * from './workflow.service';
-
 // Facade re-exports: the everyday `@dudousxd/nestjs-durable-core` surface a consumer touches
 // alongside this package's own decorators/module/tokens, so e.g. the `Workflow` decorator (here)
 // and `WorkflowEngine`/`WorkflowCtx` (core) no longer require importing both packages to pick up the paired symbol. Additive only —
@@ -43,31 +15,31 @@ export type {
   AttributeFilter,
   DynamicWorkflowCtx,
   EngineEvent,
-  OnErrorInput,
+  EventSubscription,
   InferSearchAttributes,
+  LifecycleEventOf,
+  LifecycleKind,
+  OnErrorInput,
+  OnEventEntry,
   RunDetail,
   RunListItem,
   RunQuery,
+  RunSchedulesOptions,
   RunStatus,
   RunWaiting,
+  ScheduledWorkflow,
   SearchAttributes,
   SearchAttributesSchema,
   StepCheckpoint,
   StepEvent,
   StepLogger,
-  WorkflowCtx,
-  WorkflowHandler,
-  RunSchedulesOptions,
-  ScheduledWorkflow,
   TenantTokenSource,
   TenantVerifier,
   VerifiedTenant,
-  WorkflowRun,
-  EventSubscription,
-  LifecycleEventOf,
-  LifecycleKind,
-  OnEventEntry,
+  WorkflowCtx,
+  WorkflowHandler,
   WorkflowLifecycleEvent,
+  WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 export {
   DuplicateDurableCopyError,
@@ -76,8 +48,8 @@ export {
   lifecycleRunId,
   lifecycleSourceOf,
   prevCronFireMs,
-  readSearchAttributes,
   RunGateway,
+  readSearchAttributes,
   runCompletedEvent,
   runFailedEvent,
   runSchedules,
@@ -87,3 +59,30 @@ export {
   triggeredRunsOf,
   WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
+export * from './attributes-of';
+export * from './context-accessor';
+export * from './decorators';
+export * from './durable.module';
+export { DurableStartClient } from './durable-start-client';
+export * from './durable-worker.module';
+export * from './entity';
+export * from './federated-app-gateway';
+export * from './in-app-worker';
+export * from './proxy-run-gateway';
+export * from './role';
+export * from './run-request-responder';
+export type { DtoClass, InferWorkflowInput, IoSchema } from './schema-parse';
+export * from './step-interceptor';
+export * from './store-run-gateway';
+export type {
+  ContractClass,
+  LazyContract,
+  TenantCredentialsContract,
+  TenantTokenOption,
+  TenantVerifierContract,
+  TenantVerifierInput,
+  TenantVerifierOption,
+} from './tenant-contracts';
+export * from './tenant-event-republisher';
+export * from './tokens';
+export * from './workflow.service';

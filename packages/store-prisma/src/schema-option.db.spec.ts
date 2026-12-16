@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runStateStoreContract } from '@dudousxd/nestjs-durable-testing';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaStateStore } from './prisma-state-store';
@@ -34,9 +35,8 @@ let pg: StartedPostgreSqlContainer | undefined;
  */
 function multiSchemaFile(dialect: Dialect): string {
   const source = 'test.pg.prisma';
-  const env = 'PRISMA_PG_URL';
   const text = readFileSync(resolve(pkgRoot, 'prisma', source), 'utf8')
-    .replace(`url      = env("${env}")`, `url      = env("${env}")\n  schemas  = ["${SCHEMA}"]`)
+    .replace(`provider = "postgresql"`, `provider = "postgresql"\n  schemas  = ["${SCHEMA}"]`)
     .replace(/output\s+=\s+"[^"]+"/, `output   = "./${dialect}-schema-client"`)
     .replace(/(\n\s*@@map\("durable_\w+"\))/g, `$1\n  @@schema("${SCHEMA}")`);
   const dir = resolve(pkgRoot, 'generated');
@@ -60,15 +60,17 @@ async function setUp(dialect: Dialect, baseUrl: string): Promise<void> {
   admin.pathname = `/${decodeURIComponent(admin.pathname.slice(1)) || 'durable'}_prisma_schema`;
   const file = multiSchemaFile(dialect);
   runPrisma(['generate', '--schema', file], { [env]: admin.toString() });
-  runPrisma(['db', 'push', '--schema', file, '--skip-generate', '--accept-data-loss'], {
+  runPrisma(['db', 'push', '--schema', file, '--accept-data-loss'], {
     [env]: admin.toString(),
   });
   const { PrismaClient } = await import('../generated/postgres-schema-client/index.js');
-  admins[dialect] = new PrismaClient({ datasources: { db: { url: admin.toString() } } });
-  const store = new URL(admin);
-  store.searchParams.set('schema', 'nowhere');
+  admins[dialect] = new PrismaClient({
+    adapter: new PrismaPg(admin.toString()),
+  });
   defaults.postgres = 'public';
-  clients[dialect] = new PrismaClient({ datasources: { db: { url: store.toString() } } });
+  clients[dialect] = new PrismaClient({
+    adapter: new PrismaPg(admin.toString(), { schema: 'nowhere' }),
+  });
   await clients[dialect].$connect();
 }
 

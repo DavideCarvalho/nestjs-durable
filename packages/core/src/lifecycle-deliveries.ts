@@ -1,9 +1,9 @@
 import type { RunStatus, WorkflowRun } from './interfaces';
 import {
+  coalescedSubscribersOf,
   LIFECYCLE_ORPHAN_MS,
   LIFECYCLE_PENDING_TAG,
   LIFECYCLE_TRIGGERED_TAG_PREFIX,
-  coalescedSubscribersOf,
   lifecycleKindOf,
   lifecycleRunId,
   owedSubscribersOf,

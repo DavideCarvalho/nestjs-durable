@@ -1,6 +1,6 @@
 import { type OnErrorRoute, type WorkflowCtx, workflowName } from '@dudousxd/nestjs-durable-core';
 import type { MetadataScanner } from '@nestjs/core';
-import { type WorkflowMeta, onErrorCodesOf } from './decorators';
+import { onErrorCodesOf, type WorkflowMeta } from './decorators';
 
 type WorkflowFn = (ctx: WorkflowCtx, input: unknown) => Promise<unknown>;
 

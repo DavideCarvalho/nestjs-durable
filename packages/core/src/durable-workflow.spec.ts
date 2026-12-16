@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { currentWorkflowCtx } from './ambient-ctx';
-import { DurableWorkflow, bindWorkflowClass } from './durable-workflow';
+import { bindWorkflowClass, DurableWorkflow } from './durable-workflow';
 import { WorkflowEngine } from './engine';
 import { FatalError } from './errors';
 import type { WorkflowCtx } from './interfaces';

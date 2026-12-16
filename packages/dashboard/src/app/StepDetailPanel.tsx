@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { durableClient } from '../client/durable-client';
 import type { StepCheckpoint, StepError, StepEvent, WorkflowRun } from '../client/durable-client';
-import { type SubProcess, groupSubProcesses } from '../client/group-subprocesses';
-import { RunSpans } from './SpansTimeline';
+import { durableClient } from '../client/durable-client';
+import { groupSubProcesses, type SubProcess } from '../client/group-subprocesses';
 import { childRunIdOf, runWaitTargetOfStep } from './child-link';
-import { BoltIcon, CheckIcon, CopyIcon, KIND_LABEL, XIcon, iconFor } from './icons';
+import { BoltIcon, CheckIcon, CopyIcon, iconFor, KIND_LABEL, XIcon } from './icons';
+import { RunSpans } from './SpansTimeline';
 
 function fmtMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -99,8 +99,8 @@ function SubProcessRow({ sub, showGroup = true }: { sub: SubProcess; showGroup?:
         <div className="border-t border-line/60 px-2.5 py-2">
           {sub.phases.length > 0 && (
             <ul className="mono mb-2 flex flex-col gap-0.5 text-[10.5px]">
-              {sub.phases.map((p, i) => (
-                <li key={`${p.at}-${p.phase}-${i}`} className="flex gap-2">
+              {sub.phases.map((p) => (
+                <li key={`${p.at}-${p.phase}`} className="flex gap-2">
                   <span className="shrink-0 text-faint tnum">{clockMs(p.at)}</span>
                   <span className="text-dim">{p.phase}</span>
                   {sub.startedAt !== undefined && (
@@ -123,8 +123,8 @@ function SubProcessRow({ sub, showGroup = true }: { sub: SubProcess; showGroup?:
           )}
           {sub.logs.length > 0 && (
             <div className="mono flex flex-col gap-0.5 text-[11px]">
-              {sub.logs.map((e, i) => (
-                <LogLine key={`${e.at}-${i}`} e={e} />
+              {sub.logs.map((e) => (
+                <LogLine key={`${e.at}-${e.level}-${e.message}`} e={e} />
               ))}
             </div>
           )}
@@ -197,8 +197,8 @@ function StepEvents({ events }: { events: StepEvent[] }) {
             logs · {stepLogs.length}
           </div>
           <div className="mono max-h-64 overflow-auto rounded-lg border border-line bg-sunken/40 p-2.5 text-[11px] leading-relaxed">
-            {stepLogs.map((e, i) => (
-              <LogLine key={`${e.at}-${i}`} e={e} />
+            {stepLogs.map((e) => (
+              <LogLine key={`${e.at}-${e.level}-${e.message}`} e={e} />
             ))}
           </div>
         </section>

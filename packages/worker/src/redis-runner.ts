@@ -1,23 +1,23 @@
 import { hostname } from 'node:os';
 import {
+  describeWorker,
+  descriptorHash,
   type ScheduleAnnouncement,
   type SearchAttributes,
   type StartRunMessage,
+  sanitizeQueueToken,
+  tenantGroup,
   type WorkerDescriptor,
   type WorkflowRegistration,
   type WorkflowStepEvent,
-  describeWorker,
-  descriptorHash,
-  sanitizeQueueToken,
-  tenantGroup,
 } from '@dudousxd/nestjs-durable-core';
 import { AdaptiveController, type ConcurrencyOption } from './adaptive-concurrency';
 import { normalizeRedisConnection } from './redis-url';
 import { ResultPublisher } from './result-publisher';
 import {
+  controlChannel,
   DEFAULT_PREFIX,
   type DurableWorkerRuntime,
-  controlChannel,
   decisionsName,
   effectivePrefixOf,
   heartbeatChannel,

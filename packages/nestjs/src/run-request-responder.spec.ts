@@ -199,7 +199,10 @@ describe('RunRequestResponder', () => {
       requestId: 'q7',
       result: { ok: true, data: [{ group: 'pipeline@acme' }] },
     });
-    expect((tx.replies[0]?.result as { ok: true; data: GroupHealth[] }).data).toHaveLength(1);
+    const reply = tx.replies[0];
+    expect(reply).toBeDefined();
+    if (!reply) throw new Error('missing reply');
+    expect((reply.result as { ok: true; data: GroupHealth[] }).data).toHaveLength(1);
   });
 
   it('waitingFor is bulk — ONE gateway.waitingFor call for the whole id list, not one per id', async () => {
@@ -266,7 +269,10 @@ describe('RunRequestResponder', () => {
       requestId: 'q11',
       result: { ok: true, data: { mine: { on: 'breakpoint', name: 'breakpoint' } } },
     });
-    const data = (tx.replies[0]?.result as { ok: true; data: Record<string, RunWaiting> }).data;
+    const reply = tx.replies[0];
+    expect(reply).toBeDefined();
+    if (!reply) throw new Error('missing reply');
+    const data = (reply.result as { ok: true; data: Record<string, RunWaiting> }).data;
     expect(Object.keys(data)).toEqual(['mine']);
   });
 

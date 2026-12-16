@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
+  clearDurableExecutionWrappers,
   type DurableExecution,
   type RemoteTask,
-  type WorkflowTask,
-  clearDurableExecutionWrappers,
   useDurableExecution,
+  type WorkflowTask,
 } from '@dudousxd/nestjs-durable-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DurableWorkerRuntime } from './runner-core';

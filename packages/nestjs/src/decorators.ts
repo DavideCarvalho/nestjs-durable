@@ -6,6 +6,9 @@ import {
   type LifecycleEventOf,
   type OnErrorInput,
   type OnEventEntry,
+  parseDuration,
+  runCompletedEvent,
+  runFailedEvent,
   type SearchAttributesSchema,
   type SingletonConfig,
   type StepConfig,
@@ -15,9 +18,6 @@ import {
   type WorkflowCtx,
   type WorkflowLifecycleEvent,
   type WorkflowRef,
-  parseDuration,
-  runCompletedEvent,
-  runFailedEvent,
 } from '@dudousxd/nestjs-durable-core';
 import 'reflect-metadata';
 import { declaringFile, rememberDeclaringFile } from './origin';

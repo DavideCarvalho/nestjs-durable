@@ -5,9 +5,9 @@ import {
   type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import {
+  runStateStoreContract,
   type StateStoreContext,
   StateStoreUnavailableError,
-  runStateStoreContract,
 } from '@dudousxd/nestjs-durable-testing';
 import { DbTransport } from '@dudousxd/nestjs-durable-transport-db';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -321,7 +321,7 @@ describe('Drizzle Postgres concurrency [real engine]', () => {
     const taken = await Promise.all(
       Array.from({ length: 12 }, () => store.takeBufferedSignal('tok')),
     );
-    const payloads = taken.filter((t) => t !== null).map((t) => (t?.payload as { i: number }).i);
+    const payloads = taken.flatMap((t) => (t === null ? [] : [(t.payload as { i: number }).i]));
     // Under SKIP LOCKED a taker that only sees locked rows gets null instead of waiting, so fewer
     // than 5 may be delivered in this burst — but never a duplicate, and nothing is lost.
     expect(new Set(payloads).size).toBe(payloads.length);
@@ -493,7 +493,7 @@ describe('drizzlePgExecutor + DbTransport [real engine]', () => {
 describe('Drizzle Postgres engine durability [real engine]', () => {
   it('a human-approval turn survives an engine restart: sleep, signal and a drizzle-tx step', async (ctx) => {
     if (!available()) return ctx.skip();
-    const db = liveDb('node-postgres');
+    const _db = liveDb('node-postgres');
     const store = await freshStore();
     await pool?.query('CREATE TABLE IF NOT EXISTS durable_test_drafts (run_id text PRIMARY KEY)');
     await pool?.query('TRUNCATE durable_test_drafts');

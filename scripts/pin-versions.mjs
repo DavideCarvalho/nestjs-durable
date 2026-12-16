@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pins every `dependencies` / `devDependencies` specifier to the EXACT installed version.
 // Leaves `peerDependencies` (which must stay as ranges) and `workspace:` protocol untouched.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

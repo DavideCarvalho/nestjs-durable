@@ -1,10 +1,10 @@
 import {
+  clearDurableExecutionWrappers,
   FatalError,
+  hasDurableExecutionWrappers,
   InMemoryStateStore,
   InMemoryTransport,
   WorkflowEngine,
-  clearDurableExecutionWrappers,
-  hasDurableExecutionWrappers,
 } from '@dudousxd/nestjs-durable-core';
 import type { RecordInput, WatcherContext } from '@dudousxd/nestjs-telescope';
 import { runTraceId } from './durable-run-trace';
@@ -184,7 +184,9 @@ describe('DurableTelescopeWatcher', () => {
     const parentEntry = records.find((r) => (r.content as { runId: string }).runId === 'p');
     expect(parentEntry?.tags?.some((t) => t.startsWith('parent:'))).toBe(false);
     const childEntry = records.find((r) => (r.content as { runId: string }).runId === 'p.child.2');
-    expect((childEntry?.content as { parentRunId?: string }).parentRunId).toBe('p');
+    expect(childEntry).toBeDefined();
+    if (!childEntry) throw new Error('missing child entry');
+    expect((childEntry.content as { parentRunId?: string }).parentRunId).toBe('p');
   });
 
   it('tags failed runs with "failed"', async () => {
@@ -222,7 +224,9 @@ describe('DurableTelescopeWatcher', () => {
 
     const routed = records.find((r) => (r.content as { event: string }).event === 'run.routed');
     expect(routed?.tags).toEqual(expect.arrayContaining(['routed', 'onError:invalid_line']));
-    expect((routed?.content as { name?: string }).name).toBe('dlq');
+    expect(routed).toBeDefined();
+    if (!routed) throw new Error('missing routed entry');
+    expect((routed.content as { name?: string }).name).toBe('dlq');
   });
 
   it('records durationMs from run.completed events', () => {
@@ -258,7 +262,8 @@ describe('DurableTelescopeWatcher', () => {
       (r) => (r.content as { event: string }).event === 'run.completed',
     );
     expect(completed).toBeDefined();
-    expect((completed?.content as { durationMs?: number }).durationMs).toBe(1234);
+    if (!completed) throw new Error('missing completed entry');
+    expect((completed.content as { durationMs?: number }).durationMs).toBe(1234);
   });
 
   it('records an event once, on the pod that produced it, though every pod hears it', async () => {

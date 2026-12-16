@@ -1,7 +1,27 @@
-import parser from '@typescript-eslint/parser';
+import Module from 'node:module';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 import { noNondeterminism } from './no-nondeterminism';
+
+// typescript-eslint 8 does not support TypeScript 7's API-less compiler package yet; load its
+// parser against the `@typescript/typescript6` compatibility API (the setup TypeScript recommends
+// for tools that resolve the `typescript` peer directly) without changing this package's TS 7.
+const moduleApi = Module as unknown as {
+  _resolveFilename: (request: string, parent: unknown, ...rest: unknown[]) => string;
+};
+const resolveFilename = moduleApi._resolveFilename;
+moduleApi._resolveFilename = function (request, parent, ...rest) {
+  if (request === 'typescript') {
+    return resolveFilename.call(this, '@typescript/typescript6', parent, ...rest);
+  }
+  return resolveFilename.call(this, request, parent, ...rest);
+};
+let parser: typeof import('@typescript-eslint/parser');
+try {
+  parser = await import('@typescript-eslint/parser');
+} finally {
+  moduleApi._resolveFilename = resolveFilename;
+}
 
 function lint(code: string) {
   const linter = new Linter({ configType: 'flat' });

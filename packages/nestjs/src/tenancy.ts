@@ -2,11 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EngineTenancy, RunTenant, TenantFilter } from '@dudousxd/nestjs-durable-core';
 import type { ContextAccessor } from './context-accessor';
 import {
+  readTenancy as readContextTenancy,
+  tenantLabels as readTenantLabels,
   type Tenancy,
   type TenancyOption,
   type TenantLevel,
-  readTenancy as readContextTenancy,
-  tenantLabels as readTenantLabels,
 } from './tenancy-reader';
 
 /**

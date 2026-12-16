@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { EngineEvent } from './interfaces';
 import {
   type AttributedEngineEvent,
-  RunAppStamper,
   controlPlaneAttribution,
+  RunAppStamper,
   runTraceId,
   tenantAppOf,
 } from './run-app';

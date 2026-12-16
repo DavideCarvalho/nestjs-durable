@@ -19,41 +19,50 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn((queueName: string) => ({
-    add: vi.fn((name: string, data: unknown, opts: unknown) => {
-      captured.adds.push({ queue: queueName, name, data, opts });
-      if (queueName.endsWith('-results') && captured.failNextResultsAdd) {
-        captured.failNextResultsAdd = false;
-        return Promise.reject(new Error('redis publish blip'));
-      }
-      return Promise.resolve(undefined);
-    }),
-    close: vi.fn().mockResolvedValue(undefined),
-    getJobCounts: vi.fn().mockResolvedValue({}),
-  })),
-  Worker: vi.fn((queueName: string, processor: (job: { data: unknown }) => Promise<void>) => {
-    captured.processors.push({ queue: queueName, processor });
-    return {
-      concurrency: 1,
-      close: vi.fn().mockResolvedValue(undefined),
-      on: vi.fn((event: string, handler: (job: unknown, error: Error) => void) => {
-        if (event === 'failed') captured.failedListeners.push({ queue: queueName, handler });
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((queueName: string) => ({
+      add: vi.fn((name: string, data: unknown, opts: unknown) => {
+        captured.adds.push({ queue: queueName, name, data, opts });
+        if (queueName.endsWith('-results') && captured.failNextResultsAdd) {
+          captured.failNextResultsAdd = false;
+          return Promise.reject(new Error('redis publish blip'));
+        }
+        return Promise.resolve(undefined);
       }),
-    };
+      close: vi.fn().mockResolvedValue(undefined),
+      getJobCounts: vi.fn().mockResolvedValue({}),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((queueName: string, processor: (job: { data: unknown }) => Promise<void>) => {
+      captured.processors.push({ queue: queueName, processor });
+      return {
+        concurrency: 1,
+        close: vi.fn().mockResolvedValue(undefined),
+        on: vi.fn((event: string, handler: (job: unknown, error: Error) => void) => {
+          if (event === 'failed') captured.failedListeners.push({ queue: queueName, handler });
+        }),
+      };
+    })(...args);
   }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    set: vi.fn().mockResolvedValue('OK'),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      set: vi.fn().mockResolvedValue('OK'),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 // Import AFTER the mocks are registered so the transport binds to the mocked bullmq/ioredis.

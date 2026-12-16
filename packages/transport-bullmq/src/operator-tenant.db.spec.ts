@@ -1,9 +1,9 @@
 import { DurableWorkerRuntime, type RunningWorker, runRedisWorker } from '@dudousxd/durable-worker';
 import {
   InMemoryStateStore,
+  tenantGroup,
   WorkflowEngine,
   type WorkflowRun,
-  tenantGroup,
 } from '@dudousxd/nestjs-durable-core';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

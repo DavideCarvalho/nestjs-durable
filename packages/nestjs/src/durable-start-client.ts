@@ -1,21 +1,21 @@
 import type { StartRunDeps } from '@dudousxd/durable-worker';
 import {
+  acceptingSubscription,
   type ConcurrencyConfig,
   type OnEventEntry,
   type RunResult,
   type RunTenant,
+  resolveConcurrency,
+  resolveTenantToken,
   type SignalOptions,
   type SingletonConfig,
   type StartOptions,
   type StartRunMessage,
   type StartRunSingleton,
   type TenantTokenSource,
+  toEventSubscription,
   type WorkflowClass,
   type WorkflowInputOf,
-  acceptingSubscription,
-  resolveConcurrency,
-  resolveTenantToken,
-  toEventSubscription,
   workflowName,
 } from '@dudousxd/nestjs-durable-core';
 import { Injectable } from '@nestjs/common';

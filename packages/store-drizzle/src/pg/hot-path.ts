@@ -1,5 +1,5 @@
 import * as drizzleOrm from 'drizzle-orm';
-import { type Column, type Table, getTableColumns } from 'drizzle-orm';
+import { type Column, getTableColumns, type Table } from 'drizzle-orm';
 import type { DrizzlePgDatabase } from './drizzle-pg-state-store';
 
 /**

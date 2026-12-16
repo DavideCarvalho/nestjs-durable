@@ -3,15 +3,15 @@ import {
   InMemoryStateStore,
   type RunConsumerOptions,
   type ScheduledWorkflow,
+  scheduleRunIdAt,
   type Transport,
   WorkflowEngine,
-  scheduleRunIdAt,
 } from '@dudousxd/nestjs-durable-core';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import { Workflow } from './decorators';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 
 /**
  * A driving operator consumes the transport's run queue, so the runs it starts spread over every

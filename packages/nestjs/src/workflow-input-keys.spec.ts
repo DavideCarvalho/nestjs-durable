@@ -1,4 +1,4 @@
-import type { RunRedisWorkerOptions, RunningWorker } from '@dudousxd/durable-worker';
+import type { RunningWorker, RunRedisWorkerOptions } from '@dudousxd/durable-worker';
 import {
   DurableWorkflow,
   InMemoryStateStore,
@@ -9,9 +9,9 @@ import {
 import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { DurableModule } from './durable.module';
 import { DurableStartClient } from './durable-start-client';
 import { RUN_REDIS_WORKER } from './durable-worker.module';
-import { DurableModule } from './durable.module';
 import { type InferWorkflowInput, Workflow } from './index';
 
 /**

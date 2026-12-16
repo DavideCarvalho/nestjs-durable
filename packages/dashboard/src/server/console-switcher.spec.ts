@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type DynamicModule, type ExecutionContext, Global, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ConsoleDecision, authorizeByToken } from './console-authorize.js';
+import { authorizeByToken, type ConsoleDecision } from './console-authorize.js';
 import {
   AVIARY_CONSOLES_SLOT,
   type AviaryConsoleEntry,

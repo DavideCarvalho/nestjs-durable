@@ -12,17 +12,17 @@ import { ModuleRef } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Workflow } from './decorators';
+import { DurableModule, type DurableModuleOptions } from './durable.module';
 import { DurableStartClient } from './durable-start-client';
 import { RUN_REDIS_WORKER } from './durable-worker.module';
-import { DurableModule, type DurableModuleOptions } from './durable.module';
 import {
+  hmacTenantVerifier,
   RunGateway,
+  signTenantToken,
   type TenantCredentialsContract,
   type TenantVerifierContract,
   type TenantVerifierInput,
   type VerifiedTenant,
-  hmacTenantVerifier,
-  signTenantToken,
 } from './index';
 import { resolveTenantTokenSource, resolveTenantVerifier } from './tenant-contracts';
 

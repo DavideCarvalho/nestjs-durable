@@ -94,8 +94,7 @@ export type WorkflowRegistrationMeta = Omit<WorkflowRegistration, 'name' | 'grou
 /** The routed output of {@link DurableWorkerRuntime.handleTask}: either a replayed workflow turn's
  *  decision (→ `<prefix>-decisions`) or a step's result (→ `<prefix>-results`). */
 export type HandledTask =
-  | { kind: 'decision'; decision: WorkflowDecision }
-  | { kind: 'result'; result: StepResult };
+  { kind: 'decision'; decision: WorkflowDecision } | { kind: 'result'; result: StepResult };
 
 /**
  * Discriminate a {@link WorkflowTask} from a {@link RemoteTask} purely by shape, so the runner can

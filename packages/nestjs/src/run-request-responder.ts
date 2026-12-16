@@ -1,5 +1,7 @@
 import {
+  grantsClientTenant,
   type LifecycleKind,
+  lifecycleKindOf,
   type RepublishLifecycleTarget,
   type RunDetail,
   type RunGateway,
@@ -10,8 +12,6 @@ import {
   type StartOptions,
   type TenantVerifier,
   type VerifiedTenant,
-  grantsClientTenant,
-  lifecycleKindOf,
   verifyWireTenant,
 } from '@dudousxd/nestjs-durable-core';
 

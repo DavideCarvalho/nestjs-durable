@@ -15,8 +15,8 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Workflow } from './decorators';
-import { RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { RUN_REDIS_WORKER } from './durable-worker.module';
 
 /**
  * A real `DurableModule` TENANT (a `connection`, no `store`) against a control plane on a real

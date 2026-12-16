@@ -3,20 +3,20 @@ import { FOLDED_PREFIX, parseFanGroup } from './fan-join';
 import {
   type CheckpointQuery,
   type CheckpointStat,
+  checkpointNameKind,
   type StateStore,
   type StepCheckpoint,
   type WorkflowRun,
-  checkpointNameKind,
 } from './interfaces';
 import {
   FAN_SUMMARY_FAILURES,
   type FanPage,
   type FanPageQuery,
   type FanSummary,
-  SUMMARY_CHILD_LIMIT,
   fanPageBounds,
   foldedCount,
   isFailedMember,
+  SUMMARY_CHILD_LIMIT,
 } from './run-detail-summary';
 
 /** A store that aggregates checkpoints itself: both halves of the pair are present. */

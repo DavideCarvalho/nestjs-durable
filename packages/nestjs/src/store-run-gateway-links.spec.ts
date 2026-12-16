@@ -1,15 +1,15 @@
 import {
+  accumulatorRunId,
   InMemoryStateStore,
   LIFECYCLE_ORPHAN_MS,
   LIFECYCLE_OWED_TAG_PREFIX,
   LIFECYCLE_PENDING_TAG,
   LIFECYCLE_TRACE_TAG_PREFIX,
+  lifecycleRunId,
   type RunQuery,
+  runCompletedEvent,
   WorkflowEngine,
   type WorkflowRun,
-  accumulatorRunId,
-  lifecycleRunId,
-  runCompletedEvent,
 } from '@dudousxd/nestjs-durable-core';
 import { describe, expect, it } from 'vitest';
 import { StoreRunGateway } from './store-run-gateway';

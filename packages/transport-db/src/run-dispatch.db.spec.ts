@@ -1,8 +1,8 @@
 import 'reflect-metadata';
 import {
-  STEP_FAN_STEP,
   runRunDispatchContract,
   runStepFanResultsContract,
+  STEP_FAN_STEP,
 } from '@dudousxd/nestjs-durable-testing';
 import { MySqlContainer, type StartedMySqlContainer } from '@testcontainers/mysql';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -72,7 +72,7 @@ beforeAll(async () => {
           username: mysql.getUsername(),
           password: mysql.getUserPassword(),
           database: mysql.getDatabase(),
-          extra: { connectionLimit: 30 },
+          extra: { connectionLimit: 30, allowPublicKeyRetrieval: true },
         });
       } catch (err) {
         backends.mysql.unavailable = `no MySQL container: ${describeErr(err)}`;

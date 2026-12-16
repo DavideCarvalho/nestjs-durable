@@ -1,8 +1,8 @@
 import { WorkflowEngine } from '@dudousxd/nestjs-durable-core';
 import {
+  runStateStoreContract,
   type StateStoreContext,
   StateStoreUnavailableError,
-  runStateStoreContract,
 } from '@dudousxd/nestjs-durable-testing';
 import { MikroORM as MySqlMikroORM } from '@mikro-orm/mysql';
 import { MikroORM as PostgresMikroORM } from '@mikro-orm/postgresql';

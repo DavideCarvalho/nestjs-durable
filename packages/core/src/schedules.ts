@@ -16,10 +16,10 @@ import { TERMINAL_RUN_STATUSES } from './interfaces';
 import { nextRRuleFireMs, parseRRule, prevRRuleFireMs } from './rrule';
 import { nextCronFireMs, prevCronFireMs } from './scheduler';
 import {
-  type RunTenant,
-  type TenantFilter,
   inheritTenant,
+  type RunTenant,
   scopeTenantQuery,
+  type TenantFilter,
   tenantVisible,
 } from './tenancy';
 import { type WorkflowRef, workflowName } from './workflow-ref';

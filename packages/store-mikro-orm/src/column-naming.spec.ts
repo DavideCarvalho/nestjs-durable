@@ -1,8 +1,8 @@
 import { checkpointStatsOf, queryCheckpointsOf } from '@dudousxd/nestjs-durable-core';
 import {
-  DURABLE_CANONICAL_COLUMNS,
   aggregationFixture,
   assertDurableColumns,
+  DURABLE_CANONICAL_COLUMNS,
   preserveColumnExpectation,
 } from '@dudousxd/nestjs-durable-testing';
 import type { EntitySchema } from '@mikro-orm/core';

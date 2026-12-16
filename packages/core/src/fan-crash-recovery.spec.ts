@@ -80,7 +80,7 @@ describe('a child completion lost between the child and its parent', () => {
     let now = Date.now();
     const engine = new WorkflowEngine({ store, clock: () => now });
     const n = 60;
-    engine.register('child', '1', async (ctx, input) => (input as { i: number }).i * 2);
+    engine.register('child', '1', async (_ctx, input) => (input as { i: number }).i * 2);
     engine.register('parent', '1', async (ctx) =>
       ctx.all<number>(
         'child',

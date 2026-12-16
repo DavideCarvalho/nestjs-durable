@@ -11,9 +11,9 @@
 
 import {
   CURRENT_PROTOCOL_VERSION,
+  normalizeDescriptor,
   type RawWorkerDescriptor,
   type WorkerDescriptor,
-  normalizeDescriptor,
 } from './descriptor';
 import { negotiate } from './negotiate';
 import { canRoute, requiredCapabilities } from './routing';

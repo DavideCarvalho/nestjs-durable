@@ -80,7 +80,7 @@ describe("a fan's children", () => {
     const a = recorded(queue.transport());
     const engine = new WorkflowEngine({ store, transport: a.transport, reconcileMs: 0 });
     const n = 1200;
-    engine.register('child', '1', async (ctx, input) => (input as { i: number }).i);
+    engine.register('child', '1', async (_ctx, input) => (input as { i: number }).i);
     engine.register('parent', '1', async (ctx) =>
       ctx.all<number>(
         'child',
@@ -152,7 +152,7 @@ describe('the run-queue consumer', () => {
     const store = new InMemoryStateStore();
     const transport = new InMemoryTransport();
     const engine = new WorkflowEngine({ store, transport, reconcileMs: 0 });
-    engine.register('child', '1', async (ctx, input) => (input as { i: number }).i);
+    engine.register('child', '1', async (_ctx, input) => (input as { i: number }).i);
     engine.register('parent', '1', async (ctx) =>
       ctx.all<number>(
         'child',
@@ -264,7 +264,7 @@ describe('every instance-triggered start or re-drive goes over the run queue', (
   it('retryWithInput', async () => {
     const { store, a, engines } = deployment();
     for (const e of engines) {
-      e.register('wf', '1', async (ctx, input) => {
+      e.register('wf', '1', async (_ctx, input) => {
         if ((input as { ok: boolean }).ok) return 1;
         throw new Error('bad input');
       });

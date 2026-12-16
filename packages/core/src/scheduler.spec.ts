@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorkflowEngine } from './engine';
-import { type ScheduledWorkflow, runSchedules } from './scheduler';
+import { runSchedules, type ScheduledWorkflow } from './scheduler';
 import { startRun } from './test-helpers';
 import { InMemoryStateStore } from './testing/in-memory-state-store';
 

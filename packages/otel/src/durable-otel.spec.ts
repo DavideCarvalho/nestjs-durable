@@ -3,9 +3,9 @@ import {
   InMemoryStateStore,
   InMemoryTransport,
   LIFECYCLE_TRACE_TAG_PREFIX,
-  WorkflowEngine,
   lifecycleRunId,
   runCompletedEvent,
+  WorkflowEngine,
 } from '@dudousxd/nestjs-durable-core';
 import {
   BasicTracerProvider,

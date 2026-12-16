@@ -8,32 +8,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const captured = vi.hoisted(() => ({ concurrency: [] as unknown[] }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn(() => ({
-    add: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-    getJobCounts: vi.fn().mockResolvedValue({}),
-  })),
-  Worker: vi.fn((_queue: string, _processor: unknown, opts: { concurrency?: unknown }) => {
-    captured.concurrency.push(opts.concurrency);
-    return {
-      concurrency: opts.concurrency,
+  Queue: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
-      on: vi.fn(),
-    };
+      getJobCounts: vi.fn().mockResolvedValue({}),
+    }))(...args);
+  }),
+  Worker: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return ((_queue: string, _processor: unknown, opts: { concurrency?: unknown }) => {
+      captured.concurrency.push(opts.concurrency);
+      return {
+        concurrency: opts.concurrency,
+        close: vi.fn().mockResolvedValue(undefined),
+        on: vi.fn(),
+      };
+    })(...args);
   }),
 }));
 
 vi.mock('ioredis', () => ({
-  Redis: vi.fn(() => ({
-    publish: vi.fn().mockResolvedValue(1),
-    set: vi.fn().mockResolvedValue('OK'),
-    subscribe: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    get: vi.fn().mockResolvedValue(null),
-    scan: vi.fn().mockResolvedValue(['0', []]),
-    disconnect: vi.fn(),
-    duplicate: vi.fn(),
-  })),
+  Redis: vi.fn(function (this: unknown, ...args) {
+    void this;
+    return (() => ({
+      publish: vi.fn().mockResolvedValue(1),
+      set: vi.fn().mockResolvedValue('OK'),
+      subscribe: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      get: vi.fn().mockResolvedValue(null),
+      scan: vi.fn().mockResolvedValue(['0', []]),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    }))(...args);
+  }),
 }));
 
 const { BullMQTransport } = await import('./bullmq-transport');

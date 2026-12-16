@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { MikroORM } from '@mikro-orm/core';
-import { WorkflowRunEntity, durableSchemaName } from './entities';
+import { durableSchemaName, WorkflowRunEntity } from './entities';
 import {
+  ensurePgLifecyclePendingIndex,
   LIFECYCLE_PENDING_INDEX,
   LIFECYCLE_PENDING_LIKE,
-  ensurePgLifecyclePendingIndex,
 } from './lifecycle-index';
 
 /**

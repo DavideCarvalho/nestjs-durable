@@ -30,21 +30,21 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@dudousxd/nestjs-durable-core": ">=0.86.1 <1.0.0",
-    "typeorm": "^0.3.0"
+    "@dudousxd/nestjs-durable-core": ">=0.86.1 <2.0.0",
+    "typeorm": "^0.3.0 || ^1.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "^0.108.0",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
-    "@testcontainers/mysql": "10.18.0",
-    "@testcontainers/postgresql": "10.18.0",
-    "better-sqlite3": "12.11.1",
-    "mysql2": "3.11.5",
-    "pg": "8.13.1",
+    "@testcontainers/mysql": "12.2.3",
+    "@testcontainers/postgresql": "12.2.3",
+    "better-sqlite3": "13.2.0",
+    "mysql2": "3.27.0",
+    "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
-    "typeorm": "0.3.31",
-    "typescript": "5.9.3",
-    "tsup": "8.3.5"
+    "tsup": "9.0.0",
+    "typeorm": "^1.1.4",
+    "typescript": "7.0.2"
   },
   "module": "./dist/index.js",
   "exports": {

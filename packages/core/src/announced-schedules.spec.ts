@@ -7,7 +7,7 @@ import type {
   WorkflowDecision,
   WorkflowTask,
 } from './interfaces';
-import { ANNOUNCED_SCHEDULE_TAG, ScheduleClient, announcedScheduleId } from './schedules';
+import { ANNOUNCED_SCHEDULE_TAG, announcedScheduleId, ScheduleClient } from './schedules';
 import { hmacTenantVerifier, signTenantToken } from './tenant-auth';
 import { InMemoryStateStore } from './testing/in-memory-state-store';
 

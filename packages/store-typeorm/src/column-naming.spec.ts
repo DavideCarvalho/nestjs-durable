@@ -1,6 +1,6 @@
 import {
-  DURABLE_CANONICAL_COLUMNS,
   assertDurableColumns,
+  DURABLE_CANONICAL_COLUMNS,
   preserveColumnExpectation,
 } from '@dudousxd/nestjs-durable-testing';
 import { DataSource } from 'typeorm';

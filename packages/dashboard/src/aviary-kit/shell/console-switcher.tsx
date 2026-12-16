@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { type SwitcherConsole, loadConsoles } from '../console-data';
+import { loadConsoles, type SwitcherConsole } from '../console-data';
 import {
   CheckIcon,
   ChevronDownIcon,
   type ConsoleIconKey,
   ConsoleTile,
-  SearchIcon,
   consoleAccent,
+  SearchIcon,
 } from '../icons';
 import { cn } from '../lib/utils';
 import type { SwitcherConfig } from '../shell-config';

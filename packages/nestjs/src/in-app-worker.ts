@@ -15,8 +15,8 @@ import {
 import { DiscoveryService, MetadataScanner, ModuleRef } from '@nestjs/core';
 import { resolveContextRehydrate } from './context-runtime';
 import { scanSteps, scanWorkflows } from './discovery-helpers';
-import type { RunRedisWorkerFn } from './durable-worker.module';
 import type { DurableModuleOptions } from './durable.module';
+import type { RunRedisWorkerFn } from './durable-worker.module';
 import { isCoLocatedWorker } from './role';
 import { registerOnRuntime } from './runtime-registration';
 import { createWorkerRuntime, runRedisWorker as defaultRunRedisWorker } from './worker-sdk';

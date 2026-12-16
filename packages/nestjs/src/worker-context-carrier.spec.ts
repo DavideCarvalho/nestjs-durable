@@ -15,8 +15,8 @@ import { Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { Step, Workflow } from './decorators';
-import { DURABLE_WORKER_RUNTIME, RUN_REDIS_WORKER } from './durable-worker.module';
 import { DurableModule } from './durable.module';
+import { DURABLE_WORKER_RUNTIME, RUN_REDIS_WORKER } from './durable-worker.module';
 import { IN_APP_RUN_REDIS_WORKER, IN_APP_WORKER_RUNTIME } from './in-app-worker';
 
 // A worker runtime restores the context carrier a dispatched turn or step carries, through the same

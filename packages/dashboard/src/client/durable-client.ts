@@ -5,8 +5,8 @@ import type {
   LifecycleSubscriptionLink as CoreLifecycleSubscriptionLink,
   RunListItem as CoreRunListItem,
   RunStatus as CoreRunStatus,
-  RunWaitLink as CoreRunWaitLink,
   RunWaiting as CoreRunWaiting,
+  RunWaitLink as CoreRunWaitLink,
   ScheduleDescription as CoreScheduleDescription,
   StepCheckpoint as CoreStepCheckpoint,
   StepEvent as CoreStepEvent,
@@ -29,6 +29,7 @@ export {
   type RunValueRow,
   runQueryString,
 } from './run-query-string.js';
+
 import {
   type RunPage,
   type RunPredicates,
@@ -803,27 +804,27 @@ export const durableClient = {
 // Re-export the canonical sub-process grouper so external consumers (e.g. flip's embedded
 // pipeline-runs view) reconstruct sub-processes from a step's events the exact same way the
 // dashboard does — by run identity (`subId`/`name`), treating `phase` events as a sub's lifecycle.
-export { type SubProcess, groupSubProcesses } from './group-subprocesses.js';
+export { groupSubProcesses, type SubProcess } from './group-subprocesses.js';
 
 // Re-export the origin facet so external consumers (e.g. flip's embedded pipeline-runs view) spell
 // a run with no origin the exact same way this console does — `app` (the app's own), never blank.
 export {
   ALL_ORIGINS,
   type EmptyRunsNotice,
-  type OriginFacet,
-  type OriginFilter,
-  UNKNOWN_ORIGIN,
-  UNKNOWN_ORIGIN_TITLE,
   emptyRunsNotice,
   filterByOrigin,
   hasNamedOrigin,
   isUnknownOrigin,
   knownOrigin,
   matchesOrigin,
+  type OriginFacet,
+  type OriginFilter,
   originFacets,
   originFilterKey,
   originLabel,
   sameOriginFilter,
+  UNKNOWN_ORIGIN,
+  UNKNOWN_ORIGIN_TITLE,
   unknownOriginCount,
 } from './run-origin.js';
 

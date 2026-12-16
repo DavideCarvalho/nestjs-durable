@@ -8,7 +8,7 @@ import { Panel } from '../aviary-kit/blocks/panel';
 import { ClockIcon } from '../aviary-kit/icons';
 import { PageBody } from '../aviary-kit/shell/app-shell';
 import { Badge } from '../aviary-kit/ui/badge';
-import { type ScheduleSummary, durableClient } from '../client/durable-client';
+import { durableClient, type ScheduleSummary } from '../client/durable-client';
 import { Button } from './ui/button';
 import { cn } from './ui/cn';
 

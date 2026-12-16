@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type GroupHealth,
-  type StepCheckpoint,
-  type WorkflowRun,
   baseGroup,
   deriveRunState,
+  type GroupHealth,
+  type StepCheckpoint,
   singletonLeader,
+  type WorkflowRun,
 } from './durable-client.js';
 
 function run(over: Partial<WorkflowRun> = {}): WorkflowRun {

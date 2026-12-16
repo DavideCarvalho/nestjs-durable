@@ -2,9 +2,9 @@ import * as durableCore from '@dudousxd/nestjs-durable-core';
 import {
   ANNOUNCED_SCHEDULE_TAG,
   DURABLE_OPTIONS_CANONICAL,
+  runSchedules,
   type ScheduledWorkflow,
   WorkflowEngine,
-  runSchedules,
   workflowName,
 } from '@dudousxd/nestjs-durable-core';
 import {

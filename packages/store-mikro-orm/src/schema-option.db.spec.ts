@@ -1,7 +1,7 @@
 import {
+  runStateStoreContract,
   type StateStoreContext,
   StateStoreUnavailableError,
-  runStateStoreContract,
 } from '@dudousxd/nestjs-durable-testing';
 import type { MikroORM, Options } from '@mikro-orm/core';
 import { MikroORM as MySqlMikroORM } from '@mikro-orm/mysql';
@@ -10,7 +10,7 @@ import { MySqlContainer, type StartedMySqlContainer } from '@testcontainers/mysq
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeMikroOrmStoreFactory } from './conformance';
-import { WorkflowRunEntity, durableEntities } from './entities';
+import { durableEntities, WorkflowRunEntity } from './entities';
 import { MikroOrmStateStore } from './mikro-orm-state-store';
 import { durableManagedTables, ensureMikroOrmDurableSchema } from './schema';
 
