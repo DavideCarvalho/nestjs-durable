@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable-diagnostics
 
+## 1.0.0
+
+### Major Changes
+
+- [#503](https://github.com/DavideCarvalho/nestjs-durable/pull/503) [`8b7c3bf`](https://github.com/DavideCarvalho/nestjs-durable/commit/8b7c3bff743db21c755b38b60b98cbb5486b9a7c) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - Refresh dependencies to their latest versions and promote every package still at 0.x to 1.0.0.
+
 ## 0.4.0
 
 ### Minor Changes
