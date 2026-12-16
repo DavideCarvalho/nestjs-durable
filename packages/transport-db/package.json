@@ -39,7 +39,7 @@
     }
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@testcontainers/mysql": "12.2.3",
     "@testcontainers/postgresql": "12.2.3",
     "mysql2": "3.27.0",

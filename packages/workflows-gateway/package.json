@@ -54,7 +54,7 @@
     "rxjs": "^7.1.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-dashboard": "workspace:*",
     "@dudousxd/nestjs-filter": "2.2.0",
     "@nestjs/common": "^12.7.0",

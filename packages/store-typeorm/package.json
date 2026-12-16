@@ -34,7 +34,7 @@
     "typeorm": "^0.3.0 || ^1.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
     "@testcontainers/mysql": "12.2.3",
     "@testcontainers/postgresql": "12.2.3",

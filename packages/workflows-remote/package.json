@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "@dudousxd/durable-worker": "workspace:*",
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-transport-event-emitter": "workspace:*",
     "@nestjs/common": "^12.7.0",
     "@nestjs/core": "^12.7.0",

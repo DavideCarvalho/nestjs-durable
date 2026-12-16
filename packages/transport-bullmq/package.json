@@ -36,8 +36,8 @@
     "ioredis": "^5.0.0 || ^6.0.0"
   },
   "devDependencies": {
-    "@dudousxd/durable-worker": "^0.24.0",
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/durable-worker": "workspace:^",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@testcontainers/redis": "12.2.3",
     "bullmq": "^6.7.14",
     "ioredis": "^6.2.0",

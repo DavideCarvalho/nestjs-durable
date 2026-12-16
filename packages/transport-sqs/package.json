@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-sqs": "^3.1190.0",
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "testcontainers": "12.2.3",
     "tsup": "9.0.0",
     "typescript": "7.0.2",

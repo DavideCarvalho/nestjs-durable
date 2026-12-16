@@ -49,7 +49,7 @@
   "devDependencies": {
     "@dudousxd/nestjs-diagnostics": "^0.13.0",
     "@dudousxd/nestjs-durable": "workspace:^",
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-dashboard": "workspace:^",
     "@dudousxd/nestjs-durable-store-typeorm": "workspace:^",
     "@dudousxd/nestjs-durable-transport-db": "workspace:^",

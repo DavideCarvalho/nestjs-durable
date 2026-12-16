@@ -35,7 +35,7 @@
     "@dudousxd/nestjs-durable-core": ">=0.1.0 <2.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "typescript": "7.0.2"
   },
   "dependencies": {

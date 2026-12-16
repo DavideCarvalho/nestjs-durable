@@ -36,7 +36,7 @@
     "@mikro-orm/decorators": "^7.0.0"
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
     "@dudousxd/nestjs-durable-transport-bullmq": "workspace:^",
     "@mikro-orm/core": "^7.2.14",

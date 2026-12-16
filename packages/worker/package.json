@@ -55,7 +55,7 @@
     }
   },
   "devDependencies": {
-    "@dudousxd/nestjs-durable-core": "^0.108.0",
+    "@dudousxd/nestjs-durable-core": "workspace:^",
     "bullmq": "^6.7.14",
     "ioredis": "^6.2.0",
     "tsup": "9.0.0",
