@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable-core
 
+## 1.1.0
+
+### Minor Changes
+
+- [#504](https://github.com/DavideCarvalho/nestjs-durable/pull/504) [`3a7051b`](https://github.com/DavideCarvalho/nestjs-durable/commit/3a7051b2f88769ebe786e47e0abf6218392c3d03) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - `singleton.limit` accepts a function, `(key, input) => number | Promise<number>`, resolved on every admission attempt (each gated run's retry, each start's back-pressure check, each release's wake). A queue can then follow something that changes, like the free slots of a pool of machines or a tenant's plan, with no restart. The function must answer a positive integer. A schedule or a remote start carries the value resolved then, and an announcement states no limit.
+
 ## 1.0.0
 
 ### Major Changes
