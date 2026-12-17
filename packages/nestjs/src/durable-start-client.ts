@@ -7,6 +7,7 @@ import {
   type RunTenant,
   resolveConcurrency,
   resolveSingletonLimit,
+  resolveSingletonQueueDepth,
   resolveTenantToken,
   type SignalOptions,
   type SingletonConfig,
@@ -133,8 +134,15 @@ export class DurableStartClient {
                 ),
               }
             : {}),
+          // A dynamic depth too: the wire carries the number resolved for this start.
           ...(policy.singleton.maxQueueDepth !== undefined
-            ? { maxQueueDepth: policy.singleton.maxQueueDepth }
+            ? {
+                maxQueueDepth: await resolveSingletonQueueDepth(
+                  policy.singleton,
+                  singletonKey as string,
+                  keyInput,
+                ),
+              }
             : {}),
         }
       : undefined;

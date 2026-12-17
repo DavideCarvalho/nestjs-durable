@@ -371,8 +371,10 @@ export interface SingletonConfig<TInput = unknown> {
    * Max concurrent runs sharing the key. Default 1 (a mutex). A function is a dynamic limit: it is
    * resolved on every admission attempt (each gated run's retry, each start's back-pressure check,
    * each release's wake), from the key and the run's input, so the queue drains faster or slower as
-   * whatever it measures changes (free sandboxes, a tenant's plan) with no restart. It must answer a
-   * positive integer. A dynamic limit is honored by the engine that registers the workflow; what an
+   * whatever it measures changes (the capacity of a pool of machines, a tenant's plan) with no
+   * restart. It answers the key's TOTAL capacity: runs already holding a slot count against it. It
+   * must be a non-negative integer; `0` admits no new run (holders keep their slots) until it grows.
+   * A dynamic limit is honored by the engine that registers the workflow; what an
    * app announces to a control plane, a schedule or a remote start carries the value resolved then.
    */
   limit?: number | SingletonLimit<TInput>;
@@ -380,9 +382,32 @@ export interface SingletonConfig<TInput = unknown> {
    * Max GATED (waiting-for-admission) runs allowed to queue behind the `limit` in-flight ones. When
    * set, `start` rejects with {@link SingletonQueueFullError} once in-flight + gated reaches
    * `limit + maxQueueDepth` — back-pressure against an unbounded same-key backlog. Omit for the
-   * default unbounded queue. Counts pending/running/suspended/blocked/cancelling runs sharing the key.
+   * default unbounded queue, where every start is accepted and waits its turn. Counts
+   * pending/running/suspended/blocked/cancelling runs sharing the key. A function is resolved on each
+   * start from the key and the input, like a dynamic `limit`; it must answer a non-negative integer.
+   * A schedule or a remote start carries the value resolved then, and an announcement states none.
    */
-  maxQueueDepth?: number;
+  maxQueueDepth?: number | SingletonLimit<TInput>;
+}
+
+/**
+ * The queue of one singleton key at a moment, from {@link WorkflowEngine.singletonQueue}: how many
+ * runs hold a slot, how many wait for one, and how long the oldest has waited.
+ */
+export interface SingletonQueueSnapshot {
+  workflow: string;
+  key: string;
+  /**
+   * The limit now. A dynamic limit is resolved with the input of the key's oldest active run, and is
+   * absent when the key has none or the function throws.
+   */
+  limit?: number | undefined;
+  /** Runs holding a slot (admitted, not yet terminal). */
+  holders: number;
+  /** Runs waiting for a slot, `pending` ones included. */
+  waiting: number;
+  /** The oldest waiter, first in line. */
+  oldestWaiting?: { runId: string; since: Date; waitedMs: number } | undefined;
 }
 
 /**
@@ -1706,6 +1731,15 @@ export class WorkflowEngine {
         );
         return { key: () => key, ...(limit !== undefined ? { limit } : {}) };
       },
+      onAdmitted: (run, key, waitedMs) =>
+        this.emit({
+          type: 'singleton.admitted',
+          runId: run.id,
+          workflow: run.workflow,
+          namespace: run.namespace,
+          name: key,
+          queueMs: waitedMs,
+        }),
     });
     this.schedules = new ScheduleClient(
       this.store,
@@ -2250,6 +2284,18 @@ export class WorkflowEngine {
         /* a cancel listener must not break the engine */
       }
     }
+  }
+
+  /**
+   * The queue of one singleton key now: how many runs hold a slot, how many wait for one, the oldest
+   * waiter and how long it has waited, and the limit. Throws when `workflow` is not a singleton
+   * registered on this engine (one served by convention has no config here to read).
+   */
+  async singletonQueue(workflow: WorkflowRef, key: string): Promise<SingletonQueueSnapshot> {
+    const name = workflowName(workflow);
+    const registered = this.latest.get(name);
+    if (!registered?.singleton) throw new Error(`workflow ${name} is not a registered singleton`);
+    return this.singletons.snapshot(name, registered.singleton, key, registered.parseInput);
   }
 
   /**

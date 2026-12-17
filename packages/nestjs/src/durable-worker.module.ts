@@ -22,6 +22,7 @@ import {
   type RunValueFacetRow,
   type RunWaiting,
   resolveSingletonLimit,
+  resolveSingletonQueueDepth,
   resolveTenantToken,
   type ScheduleAnnouncement,
   type ScheduledWorkflow,
@@ -381,7 +382,9 @@ async function announcedSchedule(s: ScheduledWorkflow): Promise<AnnouncedSchedul
       ...(singleton.limit !== undefined
         ? { limit: await resolveSingletonLimit(singleton, key, keyInput) }
         : {}),
-      ...(singleton.maxQueueDepth !== undefined ? { maxQueueDepth: singleton.maxQueueDepth } : {}),
+      ...(singleton.maxQueueDepth !== undefined
+        ? { maxQueueDepth: (await resolveSingletonQueueDepth(singleton, key, keyInput)) as number }
+        : {}),
     };
   }
   return item;

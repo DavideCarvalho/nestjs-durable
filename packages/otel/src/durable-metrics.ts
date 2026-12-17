@@ -41,6 +41,8 @@ export interface DurableMetricsSnapshot {
   stepDurationMs: DurationStats;
   /** Per-run wall-clock, measured `run.started` → terminal. */
   runDurationMs: DurationStats;
+  /** How long singleton runs waited for a slot (from each `singleton.admitted`). */
+  singletonWaitMs: DurationStats;
 }
 
 export interface DurableMetrics {
@@ -82,6 +84,7 @@ export function attachDurableMetrics(engine: WorkflowEngine): DurableMetrics {
   let steps = { completed: 0, failed: 0 };
   let stepDur: number[] = [];
   let runDur: number[] = [];
+  let singletonWait: number[] = [];
   const runStart = new Map<string, number>();
 
   const finishRun = (runId: string, at: Date) => {
@@ -131,6 +134,9 @@ export function attachDurableMetrics(engine: WorkflowEngine): DurableMetrics {
       case 'run.trigger_failed':
         runs.triggerFailed += 1;
         break;
+      case 'singleton.admitted':
+        if (e.queueMs != null) singletonWait.push(e.queueMs);
+        break;
       case 'step.completed':
         steps.completed += 1;
         if (e.durationMs != null) stepDur.push(e.durationMs);
@@ -150,6 +156,7 @@ export function attachDurableMetrics(engine: WorkflowEngine): DurableMetrics {
       steps: { ...steps },
       stepDurationMs: stats(stepDur),
       runDurationMs: stats(runDur),
+      singletonWaitMs: stats(singletonWait),
     }),
     reset: () => {
       runs = zeroRuns();
@@ -158,6 +165,7 @@ export function attachDurableMetrics(engine: WorkflowEngine): DurableMetrics {
       steps = { completed: 0, failed: 0 };
       stepDur = [];
       runDur = [];
+      singletonWait = [];
       runStart.clear();
     },
     unsubscribe,
