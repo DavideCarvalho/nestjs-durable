@@ -19,7 +19,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner } from '@nestjs/core';
-import { eventBatchOf, getOnEvents, isDeadLetterHandler } from './decorators';
+import { eventBatchOf, getOnEvents, isDeadLetterHandler, singletonOf } from './decorators';
 import { scanWorkflows } from './discovery-helpers';
 import type { DurableModuleOptions } from './durable.module';
 import { entityConfigFor, getEntityMeta } from './entity';
@@ -131,7 +131,7 @@ export class WorkflowRegistrar
         // could not be derived, which the engine records as unknown rather than defaulting.
         origin,
         tags: meta.tags,
-        singleton: meta.singleton,
+        singleton: singletonOf(meta, workflow as unknown as object),
         concurrency: meta.concurrency,
         executionTimeout: meta.executionTimeout,
         requires: meta.requires,

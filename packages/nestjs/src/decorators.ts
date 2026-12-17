@@ -381,6 +381,54 @@ export function getDurableStepMeta(method: Function): DurableStepMeta | undefine
   return Reflect.getMetadata(DURABLE_STEP_METADATA, method) as DurableStepMeta | undefined;
 }
 
+export const SINGLETON_LIMIT_METADATA = Symbol('nestjs-durable:singleton-limit');
+
+/**
+ * Marks a method on a `@Workflow` class as its singleton's **dynamic limit**: how many runs sharing a
+ * key may hold a slot now. It is called on every admission attempt with `(key, input)` and must
+ * answer a positive integer (or a promise of one). As a method of the workflow it has the class's
+ * injected dependencies, which a limit declared inside `@Workflow({ singleton })` cannot reach, so it
+ * can read what changes: the free machines of a pool, a tenant's plan. The workflow must declare
+ * `@Workflow({ singleton: { key } })`; the method replaces its `limit`.
+ */
+export function SingletonLimit(): MethodDecorator {
+  return (target, propertyKey, descriptor: PropertyDescriptor) => {
+    Reflect.defineMetadata(SINGLETON_LIMIT_METADATA, propertyKey, target.constructor);
+    return descriptor;
+  };
+}
+
+/**
+ * The singleton a workflow instance registers with: its `@Workflow` one, with the limit bound to its
+ * `@SingletonLimit` method when it has one. Throws for a `@SingletonLimit` on a workflow that
+ * declares no singleton, rather than ignore it.
+ */
+export function singletonOf(meta: WorkflowMeta, instance: object): SingletonConfig | undefined {
+  const method = Reflect.getMetadata(SINGLETON_LIMIT_METADATA, instance.constructor) as
+    | string
+    | symbol
+    | undefined;
+  if (method === undefined) return meta.singleton;
+  if (meta.singleton === undefined) {
+    throw new Error(
+      `@SingletonLimit on workflow "${meta.name}" needs @Workflow({ singleton: { key } })`,
+    );
+  }
+  const limit = (instance as Record<string | symbol, unknown>)[method];
+  if (typeof limit !== 'function') {
+    throw new Error(`@SingletonLimit on workflow "${meta.name}" must decorate a method`);
+  }
+  return {
+    ...meta.singleton,
+    limit: (key: string, input: unknown) =>
+      (limit as (key: string, input: unknown) => number | Promise<number>).call(
+        instance,
+        key,
+        input,
+      ),
+  };
+}
+
 export const DEAD_LETTER_METADATA = Symbol('nestjs-durable:dead-letter');
 
 /**

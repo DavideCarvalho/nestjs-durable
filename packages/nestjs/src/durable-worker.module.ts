@@ -40,7 +40,13 @@ import {
 } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner, ModuleRef } from '@nestjs/core';
 import { resolveContextRehydrate } from './context-runtime';
-import { eventBatchOf, getOnEvents, getWorkflowMeta, isDeadLetterHandler } from './decorators';
+import {
+  eventBatchOf,
+  getOnEvents,
+  getWorkflowMeta,
+  isDeadLetterHandler,
+  singletonOf,
+} from './decorators';
 import { scanSteps, scanWorkflows } from './discovery-helpers';
 import type { DurableModuleOptions, ResolvedTenantAuth } from './durable.module';
 import type { DurableStartClient, TenantWorkflowStartPolicy } from './durable-start-client';
@@ -155,7 +161,7 @@ export class ThinWorkflowRegistrar implements OnModuleInit {
         const policy: TenantWorkflowStartPolicy = {
           validateInput: io.validateParsed,
           parseInput: io.parseInput,
-          singleton: meta.singleton,
+          singleton: singletonOf(meta, instance as object),
           concurrency: meta.concurrency,
           onEvent: getOnEvents(meta, instance.constructor),
           coalesces: eventBatchOf(meta, instance.constructor) !== undefined,
