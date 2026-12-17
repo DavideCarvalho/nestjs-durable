@@ -73,7 +73,8 @@ describe('singleton dynamic limit', () => {
     tick(2_000);
     await engine.resumeDueTimers();
     await until(() => ran.length === 3);
-    expect(ran).toEqual(['a', 'b', 'c']);
+    // Both fit at once, so they run side by side: which enters its first step first is not ordered.
+    expect([...ran].sort()).toEqual(['a', 'b', 'c']);
   });
 
   it('admits nothing new while the limit shrinks below the runs holding a slot', async () => {
@@ -120,7 +121,7 @@ describe('singleton dynamic limit', () => {
     // No timer advance: the release alone wakes the next three, which fill the three slots.
     await engine.signal('go:a', undefined);
     await until(() => ran.length === 4);
-    expect(ran).toEqual(['a', 'b', 'c', 'd']);
+    expect([...ran].sort()).toEqual(['a', 'b', 'c', 'd']);
   });
 
   it('applies back-pressure against the limit it resolves at the start', async () => {
