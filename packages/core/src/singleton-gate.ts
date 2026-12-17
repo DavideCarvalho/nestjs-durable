@@ -9,6 +9,8 @@ import {
 } from './singleton-admission';
 
 const SINGLETON_RETRY_MS = 1000;
+/** What a singleton run's key tag starts with: `singleton:<key>`. */
+const SINGLETON_TAG_PREFIX = 'singleton:';
 /**
  * Max jitter (ms, each direction) added to {@link SINGLETON_RETRY_MS} so a queue of N gated runs
  * doesn't wake in lockstep and stampede the admission scan. Each retry picks an independent offset
@@ -93,6 +95,27 @@ async function admissionInput(
 }
 
 /**
+ * The limit a singleton admits against now: the number it states, 1 when it states none, or what its
+ * dynamic limit answers for this key and input. A dynamic limit that answers anything but a
+ * positive integer throws, as a misconfigured number would.
+ */
+export async function resolveSingletonLimit(
+  cfg: SingletonConfig,
+  key: string,
+  input: unknown,
+): Promise<number> {
+  if (cfg.limit === undefined) return 1;
+  if (typeof cfg.limit === 'number') return cfg.limit;
+  const limit = await cfg.limit(key, input);
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error(
+      `singleton limit must be a positive integer; the dynamic limit for key "${key}" answered ${String(limit)}`,
+    );
+  }
+  return limit;
+}
+
+/**
  * Per-key serialization for singleton workflows — start-time back-pressure, durable atomic
  * admission, and notify-on-release wakeups. Extracted from {@link WorkflowEngine} so the whole
  * singleton feature lives in one place instead of being smeared across `start`, `execute`, both run
@@ -127,7 +150,7 @@ export class SingletonGate {
    */
   async assertCapacity(workflow: string, cfg: SingletonConfig, input: unknown): Promise<void> {
     if (cfg.maxQueueDepth == null) return;
-    const cap = (cfg.limit ?? 1) + cfg.maxQueueDepth;
+    const cap = (await resolveSingletonLimit(cfg, cfg.key(input), input)) + cfg.maxQueueDepth;
     const queued = await this.deps.store.listRuns({
       tag: this.tag(cfg, input),
       workflow,
@@ -159,7 +182,13 @@ export class SingletonGate {
     // slot it can never claim. The engine fails the turn with the parse error instead, before the
     // body (or a remote dispatch) runs.
     if (keyInput instanceof UnparseableStoredInput) return keyInput;
-    const admitted = await this.claim(run, cfg, this.admissionTag(run, cfg, keyInput, parseInput));
+    const tag = this.admissionTag(run, cfg, keyInput, parseInput);
+    const limit = await resolveSingletonLimit(
+      cfg,
+      tag.slice(SINGLETON_TAG_PREFIX.length),
+      keyInput,
+    );
+    const admitted = await this.claim(run, tag, limit);
     if (admitted && !run.tags?.includes(SINGLETON_ADMITTED_TAG)) {
       run.tags = [
         ...(run.tags ?? []).filter((tag) => tag !== SINGLETON_TRACKED_TAG),
@@ -208,7 +237,7 @@ export class SingletonGate {
    * dropped, a run started before the workflow became a singleton) is never admitted under some
    * other key; it waits instead.
    */
-  private async claim(run: WorkflowRun, cfg: SingletonConfig, tag: string): Promise<boolean> {
+  private async claim(run: WorkflowRun, tag: string, limit: number): Promise<boolean> {
     const admit = this.deps.store.tryAdmitSingleton as NonNullable<StateStore['tryAdmitSingleton']>;
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -217,7 +246,7 @@ export class SingletonGate {
           run.id,
           tag,
           run.workflow,
-          cfg.limit ?? 1,
+          limit,
           this.retryWakeAt(),
         );
       } catch (error) {
@@ -226,6 +255,27 @@ export class SingletonGate {
         const backoff = ADMISSION_BACKOFF_MS * attempt * (0.5 + Math.random());
         await new Promise((resolve) => setTimeout(resolve, backoff));
       }
+    }
+  }
+
+  /**
+   * How many waiters a release wakes: the limit, resolved for the settled run's key from its stored
+   * input. A dynamic limit that throws here wakes one; each woken run re-checks admission itself, and
+   * the rest still wake on their timers.
+   */
+  private async wakeCount(
+    cfg: SingletonConfig,
+    tag: string,
+    settled: WorkflowRun,
+  ): Promise<number> {
+    try {
+      return await resolveSingletonLimit(
+        cfg,
+        tag.slice(SINGLETON_TAG_PREFIX.length),
+        settled.input,
+      );
+    } catch {
+      return 1;
     }
   }
 
@@ -243,7 +293,7 @@ export class SingletonGate {
     const gated = (
       await this.deps.store.listRuns({ tag, workflow: settled.workflow, statuses: ['suspended'] })
     ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-    for (const next of gated.slice(0, cfg.limit ?? 1)) {
+    for (const next of gated.slice(0, await this.wakeCount(cfg, tag, settled))) {
       // Stamp a due-NOW wakeAt as the run is handed over. `dispatch` goes through the configured
       // `runDispatcher`, which may legitimately be a NO-OP (an API/dashboard pod that must not run
       // workflows still settles runs it observes, so it still lands here), which makes the durable

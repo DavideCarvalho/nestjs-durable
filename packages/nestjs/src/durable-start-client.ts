@@ -6,6 +6,7 @@ import {
   type RunResult,
   type RunTenant,
   resolveConcurrency,
+  resolveSingletonLimit,
   resolveTenantToken,
   type SignalOptions,
   type SingletonConfig,
@@ -118,10 +119,20 @@ export class DurableStartClient {
     const keyInput = policy.parseInput ? await policy.parseInput(input) : input;
     await policy.validateInput?.(keyInput);
     const concurrency = await resolveConcurrency(opts?.concurrency, policy.concurrency, keyInput);
+    const singletonKey = policy.singleton ? policy.singleton.key(keyInput) : undefined;
     const singleton = policy.singleton
       ? {
-          key: policy.singleton.key(keyInput),
-          ...(policy.singleton.limit !== undefined ? { limit: policy.singleton.limit } : {}),
+          key: singletonKey as string,
+          // A dynamic limit is resolved for this start: the wire carries a number.
+          ...(policy.singleton.limit !== undefined
+            ? {
+                limit: await resolveSingletonLimit(
+                  policy.singleton,
+                  singletonKey as string,
+                  keyInput,
+                ),
+              }
+            : {}),
           ...(policy.singleton.maxQueueDepth !== undefined
             ? { maxQueueDepth: policy.singleton.maxQueueDepth }
             : {}),

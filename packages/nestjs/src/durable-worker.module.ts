@@ -21,6 +21,7 @@ import {
   type RunValueFacetOptions,
   type RunValueFacetRow,
   type RunWaiting,
+  resolveSingletonLimit,
   resolveTenantToken,
   type ScheduleAnnouncement,
   type ScheduledWorkflow,
@@ -366,9 +367,14 @@ async function announcedSchedule(s: ScheduledWorkflow): Promise<AnnouncedSchedul
   const singleton = meta?.singleton;
   if (meta && singleton) {
     const parseInput = workflowIo(meta).parseInput;
+    const keyInput = await scheduleKeyInput(parseInput, s.input);
+    const key = singleton.key(keyInput);
     item.singleton = {
-      key: singleton.key(await scheduleKeyInput(parseInput, s.input)),
-      ...(singleton.limit !== undefined ? { limit: singleton.limit } : {}),
+      key,
+      // A dynamic limit is resolved here, once, for the schedule's fixed input: the wire carries a number.
+      ...(singleton.limit !== undefined
+        ? { limit: await resolveSingletonLimit(singleton, key, keyInput) }
+        : {}),
       ...(singleton.maxQueueDepth !== undefined ? { maxQueueDepth: singleton.maxQueueDepth } : {}),
     };
   }
