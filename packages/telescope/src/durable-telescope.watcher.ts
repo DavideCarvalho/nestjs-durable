@@ -244,6 +244,7 @@ export class DurableTelescopeWatcher implements Watcher {
     }
     if (event.type === 'run.trigger_failed')
       tags.push('trigger_failed', `subscriber:${event.name}`);
+    if (event.type === 'singleton.admitted') tags.push(`singleton:${event.name}`);
     const source = lifecycleSourceOfEvent(event);
     if (source) {
       tags.push('lifecycle', `source:${source.runId}`);

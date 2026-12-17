@@ -71,7 +71,8 @@ export function announcedOptions(meta: WorkflowMeta): { options?: AnnouncedWorkf
       // A dynamic limit needs a key and an input, which an announcement has neither of: it states no
       // limit, and the control plane admits at its default (1) until the app's own engine serves it.
       ...(typeof meta.singleton.limit === 'number' ? { limit: meta.singleton.limit } : {}),
-      ...(meta.singleton.maxQueueDepth !== undefined
+      // A dynamic depth, like a dynamic limit, is not stated: an announcement has no key or input.
+      ...(typeof meta.singleton.maxQueueDepth === 'number'
         ? { maxQueueDepth: meta.singleton.maxQueueDepth }
         : {}),
     };

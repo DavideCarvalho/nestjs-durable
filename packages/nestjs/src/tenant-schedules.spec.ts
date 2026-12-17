@@ -84,6 +84,30 @@ describe('a tenant announces its schedules on its worker', () => {
     await moduleRef.close();
   });
 
+  it('resolves a dynamic singleton limit and queue depth against the schedule input', async () => {
+    @Workflow({
+      name: 'tenant-pool',
+      version: '1',
+      singleton: {
+        key: (input) => `pool:${(input as { pool: string }).pool}`,
+        limit: (key) => (key === 'pool:gpu' ? 4 : 1),
+        maxQueueDepth: async () => 10,
+      },
+    })
+    class PoolWorkflow extends DurableWorkflow {
+      async run(): Promise<null> {
+        return null;
+      }
+    }
+    const { moduleRef, calls } = await bootTenant({
+      schedules: [{ key: 'p', workflow: PoolWorkflow, input: { pool: 'gpu' }, everyMs: 5_000 }],
+    });
+    expect(calls[0]?.schedules?.items[0]).toMatchObject({
+      singleton: { key: 'pool:gpu', limit: 4, maxQueueDepth: 10 },
+    });
+    await moduleRef.close();
+  });
+
   it('states an empty set when it declares none, and presents its tenant token when it has one', async () => {
     const { moduleRef, calls } = await bootTenant({ tenantToken: 'signed-token' });
     expect(calls[0]?.schedules).toEqual({ tenant: 'signed-token', items: [] });

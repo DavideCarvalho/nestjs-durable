@@ -139,3 +139,28 @@ describe('attachDurableMetrics', () => {
     expect(onOther.snapshot().steps.completed).toBe(0);
   });
 });
+
+describe('singleton wait', () => {
+  it('summarizes how long singleton runs waited for a slot', async () => {
+    const engine = new WorkflowEngine({ store: new InMemoryStateStore() });
+    engine.register(
+      'job',
+      '1',
+      async (ctx, input) => {
+        await ctx.waitForSignal(`go:${input as string}`);
+      },
+      { singleton: { key: () => 'k' } },
+    );
+    const metrics = attachDurableMetrics(engine);
+    await engine.start('job', 'a', 'a');
+    await engine.start('job', 'b', 'b');
+    await new Promise((r) => setTimeout(r, 20));
+    await engine.signal('go:a', undefined);
+    for (let i = 0; i < 100 && metrics.snapshot().singletonWaitMs.count < 2; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(metrics.snapshot().singletonWaitMs.count).toBe(2);
+    expect(metrics.snapshot().singletonWaitMs.max).toBeGreaterThanOrEqual(15);
+    metrics.unsubscribe();
+  });
+});

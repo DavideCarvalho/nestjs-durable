@@ -94,6 +94,37 @@ workflow's static `tags` is dropped, so a run can only ever queue under the key 
 started before 0.104.0 may still carry a caller's `singleton:` tag until it settles; the engine reads
 the last `singleton:` tag, the one it stamped, so such a run holds and waits for its real key only.
 
+## A limit that changes
+
+Pass `limit` as a function, `(key, input) => number | Promise<number>`, and the gate asks it how many slots the key has every time it decides, so the queue follows something that changes, with no restart: the capacity of a pool of machines that scales, a tenant's plan, a provider's current quota.
+
+The function answers the key's **total** capacity, not what is left of it: the runs already holding a slot count against it. A pool of 3 hosts with 4 VMs each answers `12`, whether 0 or 12 runs hold a VM.
+
+```ts
+@Workflow({
+  name: 'provision-sandbox',
+  input: ProvisionInput,
+  singleton: {
+    key: (input) => `pool:${input.poolId}`,
+    // The pool's total VM capacity right now (hosts up × VMs per host), read on every admission.
+    limit: async (key) => pool.capacity(key),
+  },
+})
+export class ProvisionSandboxWorkflow { /* ... */ }
+```
+
+The function receives the key and the run's (parsed) input. It is called:
+
+- on each admission attempt of a run, the first one and every retry of a waiter (about once a second per waiter);
+- on each `start` of a workflow with `maxQueueDepth`, to compute the cap `limit + maxQueueDepth`;
+- on each release, with the settled run's input, to decide how many waiters to wake. If it throws there, the release wakes one waiter and the rest claim on their retry timers.
+
+When the limit grows, waiters get in on their next retry, without any slot being freed. When it shrinks below the runs already holding a slot, nothing is taken from them: no new run is admitted until enough holders finish. Admission stays atomic and FIFO by `(createdAt, id)`: the store receives the resolved number on each claim, exactly as it would a fixed one.
+
+It must answer a non-negative integer. `0` is a closed gate: no new run is admitted, runs already holding a slot keep it, and waiters keep retrying until the function answers more (a pool scaled down to zero hosts). Keep the function cheap, since waiters call it on every retry: read a cached value or a counter rather than calling a remote API each time.
+
+A dynamic limit is honored by the engine that registers the workflow. A schedule and a remote start (`DurableStartClient`) carry the value resolved at that moment; an announcement to a control plane states no limit, and the control plane admits at `1` until the app's own engine serves the workflow.
+
 ## What happens when a second start arrives
 
 A singleton run is tagged `singleton:<key>` at start time. Before its body executes, the store
@@ -212,10 +243,32 @@ try {
 ```
 
 The capacity check counts `pending`/`running`/
-`suspended`/`blocked`/`cancelling` runs sharing the key in one scan and compares against `(cfg.limit ?? 1) +
-cfg.maxQueueDepth`. It runs *before* the run row is written, so a rejected start leaves no trace in the
+`suspended`/`blocked`/`cancelling` runs sharing the key in one scan and compares against `limit + maxQueueDepth`
+(`limit` defaults to `1`; dynamic values are resolved for this start's key and input). It runs *before* the run row is written, so a rejected start leaves no trace in the
 store. Once a slot frees (notify-on-release promotes the oldest waiter), the backlog count drops below
 the cap and the next `start` is admitted again.
+
+Without `maxQueueDepth` the queue is unbounded: every `start` is accepted and the run waits its turn. `maxQueueDepth` also takes a function, `(key, input) => number | Promise<number>`, resolved on each start, so the cap can differ per key or follow a plan. It must answer a non-negative integer; anything else rejects the `start`. A schedule or a remote start carries the depth resolved then.
+
+## Watching the queue
+
+`engine.singletonQueue(workflow, key)` reads one key's queue now:
+
+```ts
+const queue = await engine.singletonQueue(ProvisionSandboxWorkflow, 'pool:gpu');
+// {
+//   workflow: 'provision-sandbox',
+//   key: 'pool:gpu',
+//   limit: 12,                 // a dynamic limit is resolved with the key's oldest active run
+//   holders: 12,               // runs holding a slot
+//   waiting: 30,               // runs waiting for one, pending ones included
+//   oldestWaiting: { runId: '…', since: Date, waitedMs: 95_000 },
+// }
+```
+
+It is one read of the key's active runs, and it needs the workflow registered on this engine (a singleton served by convention has no config to read there). `oldestWaiting.waitedMs` counts from the run's creation, so a run started with `startAt` includes its delay.
+
+Each time a waiting run takes a slot, the engine emits a `singleton.admitted` event with the key as `name` and the wait as `queueMs` (a holder resuming after a sleep or a signal emits nothing). `collectMetrics` turns it into `durable_singleton_admitted_total{workflow}` and `durable_singleton_wait_ms_sum{workflow}`, `attachDurableMetrics` into a `singletonWaitMs` percentile summary, and the Telescope watcher tags the entry `singleton:<key>`.
 
 ## Interaction with `signalWithStart`
 
