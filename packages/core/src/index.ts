@@ -63,6 +63,7 @@ export * from './search-attributes';
 export * from './search-attributes-schema';
 export { settleResultsWithPlainCalls } from './settle-results';
 export * from './singleton-admission';
+export { resolveSingletonLimit } from './singleton-gate';
 export * from './stalled-runs';
 export type { StandardSchemaV1 } from './standard-schema';
 export { createStepLogger } from './step-logger';

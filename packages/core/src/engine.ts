@@ -346,6 +346,15 @@ export interface StartOptions {
 }
 
 /**
+ * A dynamic {@link SingletonConfig.limit}: how many runs sharing `key` may hold a slot now. `input`
+ * is the run's input as the key reads it (parsed by the workflow's input schema, when it has one).
+ */
+export type SingletonLimit<TInput = unknown> = (
+  key: string,
+  input: TInput,
+) => number | Promise<number>;
+
+/**
  * Serialize runs of a workflow that share a key — a durable, FIFO mutex (e.g. one pipeline per base).
  * Excess runs are admitted in creation order, `limit` at a time; the rest wait (suspended) and retry
  * admission on a timer until a slot frees. The store atomically reserves durable slots before
@@ -358,8 +367,15 @@ export interface SingletonConfig<TInput = unknown> {
    * same value `run(ctx, input)` gets, and `@Workflow` types `TInput` from the schema.
    */
   key: (input: TInput) => string;
-  /** Max concurrent runs sharing the key. Default 1 (a mutex). */
-  limit?: number;
+  /**
+   * Max concurrent runs sharing the key. Default 1 (a mutex). A function is a dynamic limit: it is
+   * resolved on every admission attempt (each gated run's retry, each start's back-pressure check,
+   * each release's wake), from the key and the run's input, so the queue drains faster or slower as
+   * whatever it measures changes (free sandboxes, a tenant's plan) with no restart. It must answer a
+   * positive integer. A dynamic limit is honored by the engine that registers the workflow; what an
+   * app announces to a control plane, a schedule or a remote start carries the value resolved then.
+   */
+  limit?: number | SingletonLimit<TInput>;
   /**
    * Max GATED (waiting-for-admission) runs allowed to queue behind the `limit` in-flight ones. When
    * set, `start` rejects with {@link SingletonQueueFullError} once in-flight + gated reaches
@@ -5068,7 +5084,7 @@ export class WorkflowEngine {
     // nothing on this engine registers, so a control-plane registration always wins over them.
     const announced = await this.announcedRegistration(group, run.workflow, version);
     const singleton = conventionSingleton(run, announced, opts.singleton);
-    if (singleton?.limit !== undefined) {
+    if (typeof singleton?.limit === 'number') {
       this.conventionSingletonLimits.set(
         `${runNamespace(run.namespace)}\u0000${run.workflow}`,
         singleton.limit,
