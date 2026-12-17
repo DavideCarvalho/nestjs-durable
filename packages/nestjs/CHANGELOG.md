@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable
 
+## 1.2.0
+
+### Minor Changes
+
+- [#505](https://github.com/DavideCarvalho/nestjs-durable/pull/505) [`aef1f2d`](https://github.com/DavideCarvalho/nestjs-durable/commit/aef1f2d1c01a2decc6b0e15bf71595c3f7dd1a2b) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - `@SingletonLimit()` marks a method of a `@Workflow` class as its singleton's dynamic limit. It is called with `(key, input)` on every admission attempt and has the class's injected dependencies, which a limit declared inside `@Workflow({ singleton })` cannot reach. A workflow with `@SingletonLimit` and no `singleton` fails at boot.
+
 ## 1.1.0
 
 ### Minor Changes
