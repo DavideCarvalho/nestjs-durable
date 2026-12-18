@@ -17,8 +17,14 @@ export function makeMikroOrmStoreFactory(
   init: MikroOrmInit,
   options: Options,
   durable: { schema?: string } = {},
+  /**
+   * `logQueries: false`: no MikroORM query log (which keeps the SQLite store off its hot path);
+   * statements are counted on better-sqlite3 instead, and there is no statement log.
+   */
+  counting: { logQueries?: boolean } = {},
 ): () => Promise<StateStoreContext> {
   const entities = durable.schema === undefined ? ENTITIES : durableEntities(durable);
+  const logQueries = counting.logQueries ?? true;
   return async () => {
     let statements = 0;
     const log: string[] = [];
@@ -26,12 +32,17 @@ export function makeMikroOrmStoreFactory(
       ...options,
       entities: [...entities],
       allowGlobalContext: true,
-      debug: ['query', 'query-params'],
-      logger: (message) => {
-        statements += 1;
-        log.push(message);
-      },
+      ...(logQueries
+        ? {
+            debug: ['query', 'query-params'],
+            logger: (message: string) => {
+              statements += 1;
+              log.push(message);
+            },
+          }
+        : {}),
     });
+    if (!logQueries) countNativeStatements(orm, () => statements++);
     const store = new MikroOrmStateStore(orm, { schema: durable.schema });
     await store.ensureSchema();
     await truncateAll(orm, durable.schema);
@@ -39,7 +50,7 @@ export function makeMikroOrmStoreFactory(
       store,
       peerStore: new MikroOrmStateStore(orm, { schema: durable.schema }),
       statements: () => statements,
-      statementLog: () => log,
+      ...(logQueries ? { statementLog: () => log } : {}),
       cleanup: async () => {
         await truncateAll(orm, durable.schema);
         await orm.close(true);
@@ -69,4 +80,30 @@ async function truncateAll(orm: MikroORM, schema?: string): Promise<void> {
       .execute(`DELETE FROM ${schema === undefined ? '' : `${ch}${schema}${ch}.`}${ch}${t}${ch}`)
       .catch(() => undefined);
   }
+}
+
+/** Count every statement better-sqlite3 executes for `orm` (SQLite only; a no-op elsewhere). */
+function countNativeStatements(orm: MikroORM, count: () => void): void {
+  const connection = orm.em.getConnection() as unknown as {
+    database?: { prepare(sql: string): Record<string, unknown> };
+  };
+  const db = connection.database;
+  if (!db) return;
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const stmt = prepare(sql);
+    return new Proxy(stmt, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value !== 'function') return value;
+        if (prop === 'run' || prop === 'all' || prop === 'get' || prop === 'iterate') {
+          return (...args: unknown[]) => {
+            count();
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        return (value as (...a: unknown[]) => unknown).bind(target);
+      },
+    });
+  };
 }

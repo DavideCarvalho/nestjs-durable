@@ -105,6 +105,43 @@ import {
   durableTableSchema,
   ensureMikroOrmDurableSchema,
 } from './schema';
+import { type LiteHot, liteHotFor } from './sqlite-hot-path';
+
+/** A value as better-sqlite3 binds it, the way MikroORM converts it on SQLite. */
+function sqliteValue(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  return value;
+}
+
+/**
+ * The SQLite hot path of a store (see `sqlite-hot-path.ts`), built on first use; `resolved` once it
+ * is known, `undefined` when the connection is not better-sqlite3 behind Kysely.
+ */
+class LiteHotHolder {
+  private pending?: Promise<LiteHot | undefined>;
+  resolved?: LiteHot | undefined;
+
+  constructor(private readonly orm: MikroORM) {}
+
+  /** The hot path when a statement may take it now (outside a MikroORM transaction). */
+  async now(): Promise<LiteHot | undefined> {
+    this.pending ??= liteHotFor(this.orm, {
+      runs: WorkflowRunEntity,
+      cps: StepCheckpointEntity,
+      events: BufferedEventEntity,
+      attributes: RunAttributeEntity,
+    })
+      .catch(() => undefined)
+      .then((hot) => {
+        this.resolved = hot;
+        return hot;
+      });
+    const hot = this.resolved ?? (await this.pending);
+    return hot && !hot.path.inTransaction() ? hot : undefined;
+  }
+}
 
 /** The schema an entity's table lives in (`durableEntities({ schema })`), if any. */
 function metaSchema(meta: { schema?: string | undefined }): string | undefined {
@@ -171,6 +208,11 @@ export interface MikroOrmStateStoreOptions {
  */
 export class MikroOrmStateStore implements StateStore {
   private readonly scopeNamespace: string | undefined;
+  /**
+   * The SQLite hot path for this store's own statements: SQLite (better-sqlite3) and unscoped only (a
+   * scoped store's reads go through MikroORM's `namespace` filter).
+   */
+  private readonly lite?: LiteHotHolder;
   // The round-trip-saving optional methods, bound on Postgres, MySQL and SQLite (see
   // `MikroOrmRoundTrips`); any other platform gets the engine's read-then-write calls.
   readonly tryLockRunAndGetWithEvents?: (
@@ -226,11 +268,14 @@ export class MikroOrmStateStore implements StateStore {
           ? 'sqlite'
           : undefined;
     if (!dialect) return;
+    const holder = dialect === 'sqlite' ? new LiteHotHolder(orm) : undefined;
+    if (holder && this.scopeNamespace === undefined) this.lite = holder;
     const fast = new MikroOrmRoundTrips(
       () => this.orm.em.fork(),
       dialect,
       this.scopeNamespace,
       this,
+      holder,
     );
     this.insertCheckpointIfAbsent = (cp) => fast.insertCheckpointIfAbsent(cp);
     this.settleResultsIfPending = (results) => fast.settleResultsIfPending(results);
@@ -340,6 +385,15 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async createRun(run: WorkflowRun): Promise<void> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot && normalizeAttributeRows(run.id, run.searchAttributes).length === 0) {
+      await hot.path.run(
+        hot.sql.INSERT_RUN,
+        hot.runs.encodeRow(toRunEntity(run) as unknown as Record<string, unknown>),
+      );
+      await hot.path.run(hot.sql.CLEAR_ATTRIBUTES, [run.id]);
+      return;
+    }
     // One INSERT: a flush would wrap it in a transaction of its own.
     await this.fork().insert(WorkflowRunEntity, toRunEntity(run));
     await this.reindexAttributes(run.id, run.searchAttributes);
@@ -384,7 +438,16 @@ export class MikroOrmStateStore implements StateStore {
     const data = runUpdateData(patch);
     const em = this.fork();
     let applied: boolean;
-    if (Object.keys(data).length) {
+    const hot = this.lite && Object.keys(data).length ? await this.lite.now() : undefined;
+    if (hot) {
+      const keys = Object.keys(data);
+      applied =
+        (await hot.path.run(hot.sql.updateRunIf(keys, expectedStatuses.length), [
+          ...keys.map((k) => hot.runs.encode(k, data[k])),
+          runId,
+          ...expectedStatuses,
+        ])) > 0;
+    } else if (Object.keys(data).length) {
       // One conditional UPDATE: the status predicate is the compare, the changed-row count the
       // answer, and a missing row matches nothing.
       applied =
@@ -417,6 +480,11 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async getRun(runId: string): Promise<WorkflowRun | null> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      const [raw] = await hot.path.all(hot.sql.SELECT_RUN, [runId]);
+      return raw ? fromRunEntity(hot.runs.decode<WorkflowRunEntity>(raw)) : null;
+    }
     const em = this.fork();
     const entity = await em.findOne(WorkflowRunEntity, { id: runId });
     return entity ? fromRunEntity(entity) : null;
@@ -533,6 +601,14 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async saveCheckpoint(checkpoint: StepCheckpoint): Promise<void> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      await hot.path.run(
+        hot.sql.UPSERT_CHECKPOINT,
+        hot.cps.encodeRow(toCheckpointEntity(checkpoint) as unknown as Record<string, unknown>),
+      );
+      return;
+    }
     const em = this.fork();
     await em.upsert(StepCheckpointEntity, toCheckpointEntity(checkpoint));
     await em.flush();
@@ -734,6 +810,10 @@ export class MikroOrmStateStore implements StateStore {
     leaseUntilMs: number,
     nowMs: number,
   ): Promise<boolean> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      return (await hot.path.run(hot.sql.LOCK_RUN, [owner, leaseUntilMs, runId, nowMs])) === 1;
+    }
     const em = this.fork();
     const affected = await em.nativeUpdate(
       WorkflowRunEntity,
@@ -1201,7 +1281,12 @@ export class MikroOrmStateStore implements StateStore {
 
   async listCheckpointsForReplay(runId: string): Promise<StepCheckpoint[]> {
     const em = this.fork();
-    const rows = await selectCheckpointRows(em, { runId }, checkpointFieldsWithoutInput(em));
+    const hot = this.lite && (await this.lite.now());
+    const rows = hot
+      ? (await hot.path.all(hot.sql.SELECT_REPLAY, [runId])).map((raw) =>
+          hot.cpsNoInput.decode<StepCheckpointEntity>(raw),
+        )
+      : await selectCheckpointRows(em, { runId }, checkpointFieldsWithoutInput(em));
     // An open or failed step keeps its input; read by seq, so a row settled since is still filled.
     const open = rows.filter((row) => row.status !== 'completed').map((row) => row.seq);
     if (open.length > 0) {
@@ -1602,6 +1687,13 @@ export class MikroOrmStateStore implements StateStore {
     name: string,
     limit: number,
   ): Promise<Array<{ id: string; payload: unknown; publishedAt: number }>> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      return (await hot.path.all(hot.sql.LIST_BUFFERED_EVENTS, [name, limit])).map((raw) => {
+        const e = hot.events.decode<BufferedEventEntity>(raw);
+        return { id: e.id, payload: e.payload ?? undefined, publishedAt: e.publishedAt.getTime() };
+      });
+    }
     const em = this.fork();
     const rows = await em.find(
       BufferedEventEntity,
@@ -1979,6 +2071,8 @@ class MikroOrmRoundTrips {
     private readonly scope: string | undefined,
     /** The store itself, whose batched plain calls settle a MySQL batch. */
     private readonly store: StateStore,
+    /** The SQLite hot path its raw statements take when they can. */
+    private readonly lite?: LiteHotHolder,
   ) {
     this.pg = dialect === 'postgres';
     this.sqlite = dialect === 'sqlite';
@@ -2189,6 +2283,16 @@ class MikroOrmRoundTrips {
     params: unknown[],
     method: 'all' | 'run' = 'all',
   ): Promise<unknown> {
+    // On SQLite, outside a transaction: a prepared statement of the hot path (sqlite-hot-path.ts).
+    if (this.lite && !em.getTransactionContext()) {
+      const hot = await this.lite.now();
+      if (hot) {
+        const values = params.map(sqliteValue);
+        return method === 'all'
+          ? hot.path.all(sql, values)
+          : { affectedRows: await hot.path.run(sql, values) };
+      }
+    }
     const connection = em.getConnection() as unknown as {
       execute(sql: string, params: unknown[], method: string, ctx?: unknown): Promise<unknown>;
     };
@@ -2209,10 +2313,14 @@ class MikroOrmRoundTrips {
   }
 
   private runFromRow(em: EntityManager, raw: Record<string, unknown>): WorkflowRun {
+    const hot = this.lite?.resolved;
+    if (hot) return fromRunEntity(hot.runs.decode<WorkflowRunEntity>(raw));
     return fromRunEntity(em.map(WorkflowRunEntity, raw) as WorkflowRunEntity);
   }
 
   private checkpointFromRow(em: EntityManager, raw: Record<string, unknown>): StepCheckpoint {
+    const hot = this.lite?.resolved;
+    if (hot) return fromCheckpointEntity(hot.cps.decode<StepCheckpointEntity>(raw));
     return fromCheckpointEntity(em.map(StepCheckpointEntity, raw) as StepCheckpointEntity);
   }
 
@@ -2250,6 +2358,13 @@ class MikroOrmRoundTrips {
   }
 
   async insertCheckpointIfAbsent(checkpoint: StepCheckpoint): Promise<boolean> {
+    const hot = await this.lite?.now();
+    if (hot) {
+      const values = hot.cps.encodeRow(
+        toCheckpointEntity(checkpoint) as unknown as Record<string, unknown>,
+      );
+      return (await hot.path.all(hot.sql.INSERT_CHECKPOINT_IF_ABSENT, values)).length === 1;
+    }
     // A plain insert: a row already there fails the primary key, which MikroORM reports as a
     // unique-constraint violation on every dialect.
     try {
