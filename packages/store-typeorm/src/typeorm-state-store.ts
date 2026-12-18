@@ -143,7 +143,8 @@ export interface TypeOrmStateStoreOptions {
  */
 export class TypeOrmStateStore implements StateStore {
   // The round-trip-saving optional methods, bound per dialect where they save a statement (see
-  // `TypeOrmRoundTrips`); absent on SQLite, where the engine's read-then-write calls are used.
+  // `TypeOrmRoundTrips`): Postgres, MySQL and SQLite on better-sqlite3. Any other driver gets the
+  // engine's read-then-write calls.
   readonly settleResultsIfPending?: (
     results: StepResultSettlement[],
   ) => Promise<(StepCheckpoint | null)[]>;
@@ -161,6 +162,20 @@ export class TypeOrmStateStore implements StateStore {
     nowMs: number,
     namespace?: string,
   ) => Promise<WorkflowRun[]>;
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -170,14 +185,26 @@ export class TypeOrmStateStore implements StateStore {
     // first statement / `ensureSchema()`.
     if (dataSource.isInitialized) this.tableSchema();
     const type = String(dataSource.options.type);
-    const dialect = type === 'postgres' ? 'postgres' : type === 'mysql' ? 'mysql' : undefined;
+    const dialect =
+      type === 'postgres'
+        ? 'postgres'
+        : type === 'mysql'
+          ? 'mysql'
+          : type === 'better-sqlite3'
+            ? 'sqlite'
+            : undefined;
     if (!dialect) return;
     const fast = new TypeOrmRoundTrips(dataSource, dialect, this, () => this.tableSchema());
     this.insertCheckpointIfAbsent = (cp) => fast.insertCheckpointIfAbsent(cp);
     this.settleResultsIfPending = (results) => fast.settleResultsIfPending(results);
     this.claimPendingRuns = (limit, owner, until, now, ns) =>
       fast.claimPendingRuns(limit, owner, until, now, ns);
-    if (dialect === 'postgres') {
+    this.tryLockRunAndGetWithEvents = (runId, owner, until, now, eventName, limit) =>
+      fast.tryLockRunAndGetWithEvents(runId, owner, until, now, eventName, limit);
+    this.listEventIdsAndSettledSeqs = (eventName, limit, runId, seqs) =>
+      fast.listEventIdsAndSettledSeqs(eventName, limit, runId, seqs);
+    // MySQL has no RETURNING: a lock and a read are two statements either way.
+    if (dialect !== 'mysql') {
       this.tryLockRunAndGet = (runId, owner, until, now) =>
         fast.tryLockRunAndGet(runId, owner, until, now);
     }
@@ -1732,18 +1759,20 @@ function isUniqueViolation(err: unknown): boolean {
  */
 class TypeOrmRoundTrips {
   private readonly pg: boolean;
+  private readonly sqlite: boolean;
   /** The checkpoint columns' actual Postgres types (what the schema created), read once. */
   private cpTypes?: Promise<Map<string, string>>;
 
   constructor(
     private readonly ds: DataSource,
-    dialect: 'postgres' | 'mysql',
+    dialect: 'postgres' | 'mysql' | 'sqlite',
     /** The store itself, whose batched plain calls settle a MySQL batch. */
     private readonly store: StateStore,
     /** The durable tables' schema, resolved by the store. */
     private readonly schema: () => string | undefined,
   ) {
     this.pg = dialect === 'postgres';
+    this.sqlite = dialect === 'sqlite';
   }
 
   private get runs(): EntityMetadata {
@@ -1752,6 +1781,103 @@ class TypeOrmRoundTrips {
 
   private get cps(): EntityMetadata {
     return this.ds.getMetadata(StepCheckpointEntity);
+  }
+
+  private get events(): EntityMetadata {
+    return this.ds.getMetadata(BufferedEventEntity);
+  }
+
+  /**
+   * The ids `listBufferedEvents(name, limit)` lists, as a scalar subquery aggregating them: a
+   * Postgres array, a MySQL or SQLite JSON array. `name` and `limit` are the placeholders given.
+   */
+  private eventIdsAgg(name: string, limit: string): string {
+    const e = this.events;
+    const id = this.c(e, 'id');
+    const picked = `SELECT ${id} FROM ${this.table(e)} WHERE ${this.c(e, 'name')} = ${name} ORDER BY ${this.c(e, 'publishedAt')}, ${id} LIMIT ${limit}`;
+    if (this.pg) return `ARRAY(${picked})`;
+    if (this.sqlite) return `(SELECT json_group_array(${id}) FROM (${picked}) AS picked)`;
+    return `(SELECT JSON_ARRAYAGG(picked.${id}) FROM (${picked}) AS picked)`;
+  }
+
+  /** An aggregate read back: a Postgres array, or a JSON array (text, or parsed by the driver). */
+  private list(value: unknown): unknown[] {
+    const parsed = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  async tryLockRunAndGetWithEvents(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    const r = this.runs;
+    const until = this.c(r, 'lockedUntil');
+    const lock = `UPDATE ${this.table(r)} SET ${this.c(r, 'lockedBy')} = ${this.p(1)}, ${until} = ${this.p(2)} WHERE ${this.c(r, 'id')} = ${this.p(3)} AND (${until} IS NULL OR ${until} <= ${this.p(4)})`;
+    const params = [
+      owner,
+      this.bind(r, 'lockedUntil', new Date(leaseUntilMs)),
+      runId,
+      this.bind(r, 'lockedUntil', new Date(nowMs)),
+    ];
+    let raw: Record<string, unknown> | undefined;
+    if (this.pg || this.sqlite) {
+      [raw] = this.rows(
+        await this.ds.query(
+          `${lock} RETURNING *, ${this.eventIdsAgg(this.p(5), this.p(6))} AS __event_ids`,
+          [...params, eventName, eventLimit],
+        ),
+      );
+    } else {
+      // MySQL: no RETURNING, so the lock and then the read, which takes the ids along.
+      const locked = (await this.ds.query(lock, params)) as { affectedRows?: number };
+      if (!locked?.affectedRows) return null;
+      [raw] = this.rows(
+        await this.ds.query(
+          `SELECT r.*, ${this.eventIdsAgg('?', '?')} AS __event_ids FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = ?`,
+          [eventName, eventLimit, runId],
+        ),
+      );
+    }
+    if (!raw) return null;
+    return {
+      run: fromRunEntity(this.hydrate<WorkflowRunEntity>(r, raw)),
+      eventIds: this.list(raw.__event_ids).map(String),
+    };
+  }
+
+  async listEventIdsAndSettledSeqs(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    const k = this.cps;
+    let settled = this.pg ? `'{}'::integer[]` : `'[]'`;
+    const params: unknown[] = [eventName, eventLimit];
+    if (seqs.length > 0) {
+      const marks = seqs.map((_, i) => this.p(4 + i)).join(', ');
+      const picked = `SELECT ${this.c(k, 'seq')} FROM ${this.table(k)} WHERE ${this.c(k, 'runId')} = ${this.p(3)} AND ${this.c(k, 'seq')} IN (${marks}) AND ${this.c(k, 'status')} IN ('completed', 'failed')`;
+      settled = this.pg
+        ? `ARRAY(${picked})`
+        : this.sqlite
+          ? `(SELECT json_group_array(${this.c(k, 'seq')}) FROM (${picked}) AS picked)`
+          : `(SELECT JSON_ARRAYAGG(picked.${this.c(k, 'seq')}) FROM (${picked}) AS picked)`;
+      params.push(runId, ...seqs);
+    }
+    const [raw] = this.rows(
+      await this.ds.query(
+        `SELECT ${this.eventIdsAgg(this.p(1), this.p(2))} AS event_ids, ${settled} AS settled`,
+        params,
+      ),
+    );
+    return {
+      eventIds: this.list(raw?.event_ids).map(String),
+      settledSeqs: this.list(raw?.settled).map(Number),
+    };
   }
 
   /**
@@ -1833,7 +1959,7 @@ class TypeOrmRoundTrips {
     const r = this.runs;
     const until = this.c(r, 'lockedUntil');
     const out = await this.ds.query(
-      `UPDATE ${this.table(r)} SET ${this.c(r, 'lockedBy')} = $1, ${until} = $2 WHERE ${this.c(r, 'id')} = $3 AND (${until} IS NULL OR ${until} <= $4) RETURNING *`,
+      `UPDATE ${this.table(r)} SET ${this.c(r, 'lockedBy')} = ${this.p(1)}, ${until} = ${this.p(2)} WHERE ${this.c(r, 'id')} = ${this.p(3)} AND (${until} IS NULL OR ${until} <= ${this.p(4)}) RETURNING *`,
       [
         owner,
         this.bind(r, 'lockedUntil', new Date(leaseUntilMs)),
@@ -1852,7 +1978,7 @@ class TypeOrmRoundTrips {
     const values = columns.map((c) => this.bind(this.cps, c.propertyName, entity[c.propertyName]));
     const marks = columns.map((_, i) => this.p(i + 1)).join(', ');
     const insert = `INSERT INTO ${this.table(this.cps)} (${names}) VALUES (${marks})`;
-    if (this.pg) {
+    if (this.pg || this.sqlite) {
       const key = `${this.c(this.cps, 'runId')}, ${this.c(this.cps, 'seq')}`;
       const out = await this.ds.query(
         `${insert} ON CONFLICT (${key}) DO NOTHING RETURNING ${this.c(this.cps, 'seq')}`,
@@ -1882,6 +2008,21 @@ class TypeOrmRoundTrips {
       return [i];
     });
     if (sent.length === 0) return out;
+    if (this.sqlite) {
+      // One `UPDATE … RETURNING` per result; several in one transaction, so a rejection writes
+      // nothing (SQLite runs one writer at a time either way).
+      if (sent.length === 1) {
+        const only = sent[0] as number;
+        out[only] = await this.settleOneSqlite(this.ds, results[only] as StepResultSettlement);
+        return out;
+      }
+      await this.ds.transaction(async (em) => {
+        for (const i of sent) {
+          out[i] = await this.settleOneSqlite(em, results[i] as StepResultSettlement);
+        }
+      });
+      return out;
+    }
     if (!this.pg) {
       // MySQL: one result is one conditional UPDATE and a read of the row; a batch goes through
       // the store's batched calls, a fixed number of statements however wide it is.
@@ -1950,6 +2091,63 @@ class TypeOrmRoundTrips {
     return out;
   }
 
+  /**
+   * One result settled on SQLite: the conditional UPDATE, returning the row without its input. The
+   * events merge as `mergeSettledEvents` merges them, on the JSON text the column stores: the
+   * stored array's text, then the result's; the result's when either side is not an array.
+   */
+  private async settleOneSqlite(
+    q: Pick<DataSource, 'query'>,
+    s: StepResultSettlement,
+  ): Promise<StepCheckpoint | null> {
+    const k = this.cps;
+    const r = this.runs;
+    const c = (prop: string) => this.c(k, prop);
+    const sets = [`${c('status')} = ?`, `${c('error')} = ?`, `${c('finishedAt')} = ?`];
+    const values: unknown[] = [
+      s.status,
+      this.bind(k, 'error', s.error),
+      this.bind(k, 'finishedAt', s.finishedAt),
+    ];
+    sets.push(`${c('wakeAt')} = NULL`);
+    if (s.status === 'completed') {
+      sets.push(`${c('output')} = ?`);
+      values.push(this.bind(k, 'output', s.output));
+    }
+    if (s.startedAt) {
+      sets.push(`${c('startedAt')} = ?`);
+      values.push(this.bind(k, 'startedAt', s.startedAt));
+    }
+    const events = s.events as unknown;
+    if (events != null) {
+      const ev = c('events');
+      const text = this.bind(k, 'events', events);
+      if (!Array.isArray(events)) {
+        sets.push(`${ev} = ?`);
+        values.push(text);
+      } else if (events.length === 0) {
+        sets.push(
+          `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' THEN ${ev} ELSE '[]' END) ELSE '[]' END`,
+        );
+      } else {
+        sets.push(
+          `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' AND json_array_length(${ev}) > 0 THEN substr(${ev}, 1, length(${ev}) - 1) || ',' || substr(?, 2) ELSE ? END) ELSE ? END`,
+        );
+        values.push(text, text, text);
+      }
+    }
+    const returning = this.cpColumns(false)
+      .map((col) => this.q(col.databaseName))
+      .join(', ');
+    const [row] = this.rows(
+      await q.query(
+        `UPDATE ${this.table(k)} SET ${sets.join(', ')} WHERE ${c('runId')} = ? AND ${c('seq')} = ? AND ${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(r)} AS r WHERE r.${this.c(r, 'id')} = ${this.table(k)}.${c('runId')} AND r.${this.c(r, 'status')} IN ('cancelled', 'completed')) RETURNING ${returning}`,
+        [...values, s.runId, s.seq],
+      ),
+    );
+    return row ? fromCheckpointEntity(this.hydrate<StepCheckpointEntity>(k, row)) : null;
+  }
+
   private async settleOneMysql(s: StepResultSettlement): Promise<StepCheckpoint | null> {
     const k = this.cps;
     const r = this.runs;
@@ -2002,6 +2200,15 @@ class TypeOrmRoundTrips {
       const out = await this.ds.query(
         `WITH claimed AS MATERIALIZED (SELECT ${c('id')} AS claimed_id FROM ${this.table(r)} WHERE ${c('status')} = 'pending' AND (${c('lockedUntil')} IS NULL OR ${c('lockedUntil')} <= $3)${ns} ORDER BY ${c('createdAt')}, ${c('id')} LIMIT $4 FOR UPDATE SKIP LOCKED) UPDATE ${this.table(r)} AS r SET ${c('lockedBy')} = $1, ${c('lockedUntil')} = $2 FROM claimed WHERE r.${c('id')} = claimed.claimed_id RETURNING r.*`,
         [owner, until, now, limit, ...(namespace !== undefined ? [namespace] : [])],
+      );
+      return sort(this.rows(out).map((raw) => fromRunEntity(this.hydrate(r, raw))));
+    }
+    if (this.sqlite) {
+      // One statement: SQLite runs one writer at a time, so the rows picked are the rows leased.
+      const ns = namespace !== undefined ? ` AND ${c('namespace')} = ?` : '';
+      const out = await this.ds.query(
+        `UPDATE ${this.table(r)} SET ${c('lockedBy')} = ?, ${c('lockedUntil')} = ? WHERE ${c('id')} IN (SELECT ${c('id')} FROM ${this.table(r)} WHERE ${c('status')} = 'pending' AND (${c('lockedUntil')} IS NULL OR ${c('lockedUntil')} <= ?)${ns} ORDER BY ${c('createdAt')}, ${c('id')} LIMIT ?) RETURNING *`,
+        [owner, until, now, ...(namespace !== undefined ? [namespace] : []), limit],
       );
       return sort(this.rows(out).map((raw) => fromRunEntity(this.hydrate(r, raw))));
     }
