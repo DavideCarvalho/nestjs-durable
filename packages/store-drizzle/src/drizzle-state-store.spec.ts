@@ -38,6 +38,40 @@ runStateStoreContract('Drizzle (better-sqlite3, SQLite-only)', async () => {
   };
 });
 
+// The same contract on the store's hot path: with no drizzle logger, the per-step statements go to
+// better-sqlite3 as constant SQL on prepared statements (see `sqlite-hot-path.ts`). Statements are
+// counted on the driver instead.
+runStateStoreContract('Drizzle (better-sqlite3, hot path)', async () => {
+  const sqlite = new Database(':memory:');
+  sqlite.exec(DDL);
+  let statements = 0;
+  const prepare = sqlite.prepare.bind(sqlite);
+  const counted = (stmt: ReturnType<typeof prepare>) =>
+    new Proxy(stmt, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value !== 'function') return value;
+        if (prop === 'run' || prop === 'all' || prop === 'get' || prop === 'iterate') {
+          return (...args: unknown[]) => {
+            statements += 1;
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        return value.bind(target);
+      },
+    });
+  sqlite.prepare = ((source: string) => counted(prepare(source))) as typeof sqlite.prepare;
+  const db = drizzle(sqlite, { schema: durableSchema });
+  return {
+    store: new DrizzleStateStore(db),
+    statements: () => statements,
+    supportsAsyncTransaction: false,
+    cleanup: async () => {
+      sqlite.close();
+    },
+  };
+});
+
 const DDL = `
 CREATE TABLE durable_workflow_runs (
   id TEXT PRIMARY KEY, workflow TEXT NOT NULL, workflow_version TEXT NOT NULL, status TEXT NOT NULL,

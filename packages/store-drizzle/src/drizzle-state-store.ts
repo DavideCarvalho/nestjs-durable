@@ -48,6 +48,7 @@ import {
   eq,
   exists,
   getTableColumns,
+  getTableName,
   gt,
   gte,
   inArray,
@@ -75,6 +76,8 @@ import {
   stepCheckpoints,
   workflowRuns,
 } from './schema';
+import { SqliteHotPath } from './sqlite-hot-path';
+import { TableCodec } from './table-codec';
 import { withTenantColumnsHint } from './tenant-columns';
 
 /**
@@ -150,10 +153,14 @@ export interface DrizzleStateStoreOptions {
 }
 
 export class DrizzleStateStore implements StateStore {
+  /** Constant SQL on prepared statements for the per-step statements, on better-sqlite3. */
+  private readonly hot: SqliteHotPath | undefined;
+
   constructor(
     private readonly db: DrizzleSqlite,
     options: DrizzleStateStoreOptions = {},
   ) {
+    this.hot = SqliteHotPath.for(db);
     if (options.schema !== undefined) {
       throw new Error(
         `[nestjs-durable] store-drizzle: the schema option (${JSON.stringify(options.schema)}) is not supported on SQLite, which has no schemas. Remove it, or use DrizzlePgStateStore from '@dudousxd/nestjs-durable-store-drizzle/pg'.`,
@@ -205,6 +212,11 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async createRun(run: WorkflowRun): Promise<void> {
+    if (this.hot && normalizeAttributeRows(run.id, run.searchAttributes).length === 0) {
+      this.hot.run(HOT.INSERT_RUN, RUNS.encodeRow(toRunRow(run)));
+      this.hot.run(HOT.CLEAR_ATTRIBUTES, [run.id]);
+      return;
+    }
     await this.db.insert(workflowRuns).values(toRunRow(run));
     await this.reindexAttributes(run.id, run.searchAttributes);
   }
@@ -240,6 +252,21 @@ export class DrizzleStateStore implements StateStore {
     } else {
       // One conditional UPDATE: the status predicate is the compare, the changed-row count the
       // answer, and a missing row matches nothing.
+      if (this.hot) {
+        const keys = Object.keys(row);
+        const changed = this.hot.run(
+          `UPDATE ${T_RUNS} SET ${keys.map((k) => `${RUNS.name(k)} = ?`).join(', ')} WHERE "id" = ? AND "status" IN (${expectedStatuses.map(() => '?').join(', ')})`,
+          [
+            ...keys.map((k) => RUNS.encode(k, (row as Record<string, unknown>)[k])),
+            runId,
+            ...expectedStatuses,
+          ],
+        );
+        if (changed === 0) return false;
+        if ('searchAttributes' in patch)
+          await this.reindexAttributes(runId, patch.searchAttributes);
+        return true;
+      }
       const result = await this.db
         .update(workflowRuns)
         .set(row)
@@ -264,6 +291,10 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async getRun(runId: string): Promise<WorkflowRun | null> {
+    if (this.hot) {
+      const [raw] = this.hot.all(HOT.SELECT_RUN, [runId]);
+      return raw ? fromRunRow(RUNS.decode(raw)) : null;
+    }
     const rows = await this.db
       .select()
       .from(workflowRuns)
@@ -393,6 +424,10 @@ export class DrizzleStateStore implements StateStore {
 
   async saveCheckpoint(checkpoint: StepCheckpoint): Promise<void> {
     const row = toCheckpointRow(checkpoint);
+    if (this.hot) {
+      this.hot.run(HOT.UPSERT_CHECKPOINT, CPS.encodeRow(row));
+      return;
+    }
     await this.db
       .insert(stepCheckpoints)
       .values(row)
@@ -694,6 +729,7 @@ export class DrizzleStateStore implements StateStore {
     leaseUntilMs: number,
     nowMs: number,
   ): Promise<boolean> {
+    if (this.hot) return this.hot.run(HOT.LOCK_RUN, [owner, leaseUntilMs, runId, nowMs]) === 1;
     const result = await this.db
       .update(workflowRuns)
       .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
@@ -723,6 +759,10 @@ export class DrizzleStateStore implements StateStore {
     leaseUntilMs: number,
     nowMs: number,
   ): Promise<WorkflowRun | null> {
+    if (this.hot) {
+      const [raw] = this.hot.all(HOT.LOCK_RUN_AND_GET, [owner, leaseUntilMs, runId, nowMs]);
+      return raw ? fromRunRow(RUNS.decode(raw)) : null;
+    }
     const rows = await this.db
       .update(workflowRuns)
       .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
@@ -739,6 +779,18 @@ export class DrizzleStateStore implements StateStore {
     eventName: string,
     eventLimit: number,
   ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    if (this.hot) {
+      const [raw] = this.hot.all(HOT.LOCK_RUN_WITH_EVENTS, [
+        owner,
+        leaseUntilMs,
+        runId,
+        nowMs,
+        eventName,
+        eventLimit,
+      ]);
+      if (!raw) return null;
+      return { run: fromRunRow(RUNS.decode(raw)), eventIds: parseIds(raw.__event_ids) };
+    }
     const rows = await this.db
       .update(workflowRuns)
       .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
@@ -759,6 +811,20 @@ export class DrizzleStateStore implements StateStore {
     runId: string,
     seqs: number[],
   ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    if (this.hot) {
+      const settledText =
+        seqs.length === 0
+          ? `'[]'`
+          : `(SELECT json_group_array("seq") FROM ${T_CPS} WHERE "run_id" = ? AND "seq" IN (${seqs.map(() => '?').join(', ')}) AND "status" IN ('completed', 'failed'))`;
+      const [raw] = this.hot.all(
+        `SELECT ${HOT.EVENT_IDS_JSON} AS event_ids, ${settledText} AS settled`,
+        [eventName, eventLimit, ...(seqs.length > 0 ? [runId, ...seqs] : [])],
+      );
+      return {
+        eventIds: parseIds(raw?.event_ids),
+        settledSeqs: parseIds(raw?.settled).map(Number),
+      };
+    }
     const settled =
       seqs.length === 0
         ? sql`'[]'`
@@ -778,6 +844,10 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async insertCheckpointIfAbsent(checkpoint: StepCheckpoint): Promise<boolean> {
+    if (this.hot) {
+      const values = CPS.encodeRow(toCheckpointRow(checkpoint));
+      return this.hot.all(HOT.INSERT_CHECKPOINT_IF_ABSENT, values).length === 1;
+    }
     const rows = await this.db
       .insert(stepCheckpoints)
       .values(toCheckpointRow(checkpoint))
@@ -829,7 +899,14 @@ export class DrizzleStateStore implements StateStore {
     };
     if (sent.length === 1) {
       const only = sent[0] as number;
-      take(only, await settle(this.db, results[only] as StepResultSettlement));
+      const s = results[only] as StepResultSettlement;
+      if (this.hot) {
+        const [text, values] = settleText(s);
+        const [raw] = this.hot.all(text, values);
+        if (raw) out[only] = fromCheckpointRow({ ...CPS_NO_INPUT.decode(raw), input: null });
+        return out;
+      }
+      take(only, await settle(this.db, s));
       return out;
     }
     // Several: in one transaction, so a rejection writes nothing. The callback stays synchronous on
@@ -1156,11 +1233,15 @@ export class DrizzleStateStore implements StateStore {
 
   async listCheckpointsForReplay(runId: string): Promise<StepCheckpoint[]> {
     const { input: _input, ...columns } = getTableColumns(stepCheckpoints);
-    const rows = await this.db
-      .select(columns)
-      .from(stepCheckpoints)
-      .where(eq(stepCheckpoints.runId, runId))
-      .orderBy(asc(stepCheckpoints.seq));
+    const rows = this.hot
+      ? this.hot
+          .all(HOT.SELECT_REPLAY, [runId])
+          .map((raw) => CPS_NO_INPUT.decode(raw) as Omit<CheckpointRow, 'input'>)
+      : await this.db
+          .select(columns)
+          .from(stepCheckpoints)
+          .where(eq(stepCheckpoints.runId, runId))
+          .orderBy(asc(stepCheckpoints.seq));
     // An open or failed step keeps its input; read by seq, so a row settled since is still filled.
     const open = rows.filter((row) => row.status !== 'completed').map((row) => row.seq);
     const inputs = new Map<number, unknown>();
@@ -1623,6 +1704,12 @@ export class DrizzleStateStore implements StateStore {
     name: string,
     limit: number,
   ): Promise<Array<{ id: string; payload: unknown; publishedAt: number }>> {
+    if (this.hot) {
+      return this.hot.all(HOT.LIST_BUFFERED_EVENTS, [name, limit]).map((raw) => {
+        const r = EVENTS.decode(raw);
+        return { id: r.id, payload: r.payload ?? undefined, publishedAt: r.publishedAt };
+      });
+    }
     const rows = await this.db
       .select()
       .from(bufferedEvents)
@@ -1825,6 +1912,72 @@ function settledSet(s: StepResultSettlement): Record<string, unknown> {
   const text = JSON.stringify(events);
   set.events = sql`CASE WHEN json_valid(${col}) THEN (CASE WHEN json_type(${col}) = 'array' AND json_array_length(${col}) > 0 THEN substr(${col}, 1, length(${col}) - 1) || ',' || substr(${text}, 2) ELSE ${text} END) ELSE ${text} END`;
   return set;
+}
+
+// --- The hot path's statements (better-sqlite3; see sqlite-hot-path.ts) -----------------------
+const RUNS = new TableCodec<RunRow>(workflowRuns);
+const CPS = new TableCodec<CheckpointRow>(stepCheckpoints);
+const CPS_NO_INPUT = new TableCodec<CheckpointRow>(stepCheckpoints, ['input']);
+const EVENTS = new TableCodec<typeof bufferedEvents.$inferSelect>(bufferedEvents);
+const T_RUNS = `"${getTableName(workflowRuns)}"`;
+const T_CPS = `"${getTableName(stepCheckpoints)}"`;
+const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
+const LOCK_RUN_TEXT = `UPDATE ${T_RUNS} SET ${RUNS.name('lockedBy')} = ?, ${RUNS.name('lockedUntil')} = ? WHERE "id" = ? AND (${RUNS.name('lockedUntil')} IS NULL OR ${RUNS.name('lockedUntil')} <= ?)`;
+/** The ids `listBufferedEvents(?, ?)` lists, as a JSON array (see `eventIdsJson`). */
+const EVENT_IDS_JSON_TEXT = `(SELECT json_group_array("id") FROM (SELECT "id" FROM "${getTableName(bufferedEvents)}" WHERE "name" = ? ORDER BY "published_at", "id" LIMIT ?))`;
+const HOT = {
+  SELECT_RUN: `SELECT ${RUNS.list} FROM ${T_RUNS} WHERE "id" = ? LIMIT 1`,
+  INSERT_RUN: `INSERT INTO ${T_RUNS} (${RUNS.list}) VALUES (${marks(RUNS.columns.length)})`,
+  CLEAR_ATTRIBUTES: `DELETE FROM "${getTableName(runAttributes)}" WHERE "run_id" = ?`,
+  LOCK_RUN: LOCK_RUN_TEXT,
+  LOCK_RUN_AND_GET: `${LOCK_RUN_TEXT} RETURNING ${RUNS.list}`,
+  LOCK_RUN_WITH_EVENTS: `${LOCK_RUN_TEXT} RETURNING ${RUNS.list}, ${EVENT_IDS_JSON_TEXT} AS "__event_ids"`,
+  EVENT_IDS_JSON: EVENT_IDS_JSON_TEXT,
+  UPSERT_CHECKPOINT: `INSERT INTO ${T_CPS} (${CPS.list}) VALUES (${marks(CPS.columns.length)}) ON CONFLICT ("run_id", "seq") DO UPDATE SET ${CPS.columns
+    .map(([, c]) => `"${c.name}" = excluded."${c.name}"`)
+    .join(', ')}`,
+  INSERT_CHECKPOINT_IF_ABSENT: `INSERT INTO ${T_CPS} (${CPS.list}) VALUES (${marks(CPS.columns.length)}) ON CONFLICT ("run_id", "seq") DO NOTHING RETURNING "seq"`,
+  SELECT_REPLAY: `SELECT ${CPS_NO_INPUT.list} FROM ${T_CPS} WHERE "run_id" = ? ORDER BY "seq"`,
+  LIST_BUFFERED_EVENTS: `SELECT ${EVENTS.list} FROM "${getTableName(bufferedEvents)}" WHERE "name" = ? ORDER BY "published_at", "id" LIMIT ?`,
+};
+
+/**
+ * {@link settledSet} as constant SQL for the hot path: the UPDATE settling `s`'s row while it is
+ * `pending` and its run is not finished, returning the row without its input, and its values.
+ */
+function settleText(s: StepResultSettlement): [string, unknown[]] {
+  const sets = ['"status" = ?', '"error" = ?', '"finished_at" = ?', '"wake_at" = NULL'];
+  const values: unknown[] = [s.status, CPS.encode('error', s.error), s.finishedAt.getTime()];
+  if (s.status === 'completed') {
+    sets.push('"output" = ?');
+    values.push(CPS.encode('output', s.output));
+  }
+  if (s.startedAt) {
+    sets.push('"started_at" = ?');
+    values.push(s.startedAt.getTime());
+  }
+  const events = s.events as unknown;
+  if (events != null) {
+    const ev = '"events"';
+    if (!Array.isArray(events)) {
+      sets.push(`${ev} = ?`);
+      values.push(CPS.encode('events', events));
+    } else if (events.length === 0) {
+      sets.push(
+        `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' THEN ${ev} ELSE '[]' END) ELSE '[]' END`,
+      );
+    } else {
+      const text = JSON.stringify(events);
+      sets.push(
+        `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' AND json_array_length(${ev}) > 0 THEN substr(${ev}, 1, length(${ev}) - 1) || ',' || substr(?, 2) ELSE ? END) ELSE ? END`,
+      );
+      values.push(text, text, text);
+    }
+  }
+  return [
+    `UPDATE ${T_CPS} SET ${sets.join(', ')} WHERE "run_id" = ? AND "seq" = ? AND "status" = 'pending' AND NOT EXISTS (SELECT 1 FROM ${T_RUNS} AS r WHERE r."id" = ${T_CPS}."run_id" AND r."status" IN ('cancelled', 'completed')) RETURNING ${CPS_NO_INPUT.list}`,
+    [...values, s.runId, s.seq],
+  ];
 }
 
 type ScheduleRow = typeof durableSchedules.$inferSelect;
