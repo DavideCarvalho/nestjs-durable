@@ -1504,6 +1504,14 @@ export class WorkflowEngine {
    */
   private readonly settledHere = new Map<string, number>();
   /**
+   * Step results settling on this instance right now, by `runId:seq`: the settle of a result is a
+   * statement whose effect another connection can read before this instance has its answer, so a
+   * post-turn re-drive ({@link redriveSettledSteps}) that finds the step settled waits for the
+   * settle in flight here and then reads {@link settledHere}, instead of racing the result's own
+   * resume for the lease.
+   */
+  private readonly settlingHere = new Map<string, Promise<void>>();
+  /**
    * The step fans (`ctx.all` over a `@Step`) a turn suspended on, by run, while that turn executes on
    * THIS instance — re-checked once its lease is released (see {@link redriveSettledStepFans}).
    */
@@ -6869,6 +6877,8 @@ export class WorkflowEngine {
       if (await this.stepSettled(runId, seq)) {
         // Settled on this instance: its own resume drives the run. Re-driving would replay the
         // body once more, and a workflow body with effects between steps is not free to replay.
+        // A settle still in flight here may be the one that wrote it: wait for its answer.
+        await this.settlingHere.get(`${runId}:${seq}`);
         if (this.settledHere.has(`${runId}:${seq}`)) return;
         // Take the lease first, like `runOne`. The result's own resume may already hold it, and
         // `execute` lets this instance re-enter its own lease, so resuming without it would run a
@@ -11981,6 +11991,41 @@ export class WorkflowEngine {
     runId: string,
     results: StepResult[],
     queuedIn: (from: number, to: number) => boolean = () => false,
+  ): Promise<ResultOutcome[]> {
+    // While these results settle here, a post-turn re-drive of the same steps waits for this to
+    // decide instead of racing its resume (see `settlingHere`).
+    const done = this.noteSettling(runId, results);
+    try {
+      return await this.completeRemoteResultsNow(runId, results, queuedIn);
+    } finally {
+      done();
+    }
+  }
+
+  /**
+   * Mark `results` of `runId` as settling on this instance until the returned function is called:
+   * {@link redriveSettledSteps} awaits them before it decides whether this instance's own resume
+   * drives the run.
+   */
+  private noteSettling(runId: string, results: StepResult[]): () => void {
+    let finish!: () => void;
+    const settling = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const keys = results.map((r) => `${runId}:${r.seq}`);
+    for (const key of keys) this.settlingHere.set(key, settling);
+    return () => {
+      for (const key of keys) {
+        if (this.settlingHere.get(key) === settling) this.settlingHere.delete(key);
+      }
+      finish();
+    };
+  }
+
+  private async completeRemoteResultsNow(
+    runId: string,
+    results: StepResult[],
+    queuedIn: (from: number, to: number) => boolean,
   ): Promise<ResultOutcome[]> {
     const outcomes: ResultOutcome[] = results.map(() => false);
     // A second copy of a result in the same batch is a duplicate delivery: dropped, like a late one.
