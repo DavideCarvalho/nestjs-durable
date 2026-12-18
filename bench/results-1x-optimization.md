@@ -45,8 +45,9 @@ change, no public API break, no persisted-format change, no migration, no new in
 ## End to end, origin/main → branch
 
 Scenario benches: 300 runs each; the main target of each dialect ran every scenario for 5
-interleaved rounds, MikroORM and Prisma on SQLite five scenarios for 5, the other stores
-`dispatched`, `signal` and `claim` for 3. `stepP50/99` is only measured for `dispatched`.
+interleaved rounds (on MySQL, MikroORM too), MikroORM and Prisma on SQLite five scenarios for 5,
+the other stores `dispatched`, `signal` and `claim` for 3. `stepP50/99` is only measured for
+`dispatched`.
 
 ### Postgres
 
@@ -108,9 +109,14 @@ Throughput, statements and CPU:
 | typeorm/mysql | child | 5 | 35.5 [34.1–37.0] → 40.6 [38.7–41.3] (+14%) | 86.0 [86.0–86.0] → 75.0 [75.0–75.0] (-13%) | 43.0 [43.0–43.0] → 37.5 [37.5–37.5] (-13%) | 16.1 [15.7–16.4] → 15.3 [14.6–15.4] (-5%) |
 | typeorm/mysql | fan | 5 | 11.8 [11.7–12.5] → 13.2 [10.4–13.7] (+12%) | 229 [229–229] → 207 [207–207] (-10%) | 22.9 [22.9–22.9] → 20.7 [20.7–20.7] (-10%) | 36.2 [35.0–37.4] → 33.9 [33.2–36.0] (-6%) |
 | typeorm/mysql | claim | 5 | 88.6 [83.0–90.8] → 98.9 [95.9–99.7] (+12%) | 24.0 [24.0–24.0] → 18.0 [18.0–18.0] (-25%) | 4.81 [4.81–4.81] → 3.61 [3.61–3.61] (-25%) | 4.66 [4.41–4.84] → 4.06 [3.84–4.23] (-13%) |
-| mikro/mysql | dispatched | 3 | 34.4 [34.0–37.0] → 43.3 [42.1–43.3] (+26%) | 69.0 [69.0–69.0] → 48.0 [48.0–48.0] (-30%) | 13.8 [13.8–13.8] → 9.61 [9.61–9.61] (-30%) | 19.2 [18.2–19.6] → 13.3 [13.1–13.4] (-31%) |
-| mikro/mysql | signal | 3 | 34.9 [33.8–35.9] → 40.1 [38.8–42.1] (+15%) | 32.0 [32.0–32.0] → 28.0 [28.0–28.0] (-12%) | 32.0 [32.0–32.0] → 28.0 [28.0–28.0] (-12%) | 10.6 [10.1–10.8] → 9.38 [9.06–9.80] (-12%) |
-| mikro/mysql | claim | 3 | 74.8 [71.3–80.4] → 84.2 [82.4–89.8] (+13%) | 34.0 [34.0–34.0] → 28.0 [28.0–28.0] (-18%) | 6.81 [6.81–6.81] → 5.61 [5.61–5.61] (-18%) | 9.00 [8.64–9.55] → 7.70 [7.35–7.99] (-14%) |
+| mikro/mysql | dispatched | 5 | 27.3 [27.3–33.4] → 38.7 [31.4–46.0] (+42%) | 69.0 [69.0–69.0] → 48.0 [48.0–48.0] (-30%) | 13.8 [13.8–13.8] → 9.60 [9.60–9.60] (-30%) | 21.3 [20.4–21.5] → 8.59 [8.03–9.37] (-60%) |
+| mikro/mysql | local | 5 | 58.8 [56.4–65.8] → 78.4 [72.0–82.6] (+33%) | 39.0 [39.0–39.0] → 23.0 [23.0–23.0] (-41%) | 7.81 [7.81–7.81] → 4.60 [4.60–4.60] (-41%) | 12.6 [11.7–13.0] → 4.39 [4.36–4.62] (-65%) |
+| mikro/mysql | claim | 5 | 64.5 [57.4–70.7] → 95.7 [82.7–104] (+48%) | 34.0 [34.0–34.0] → 18.0 [18.0–18.0] (-47%) | 6.81 [6.81–6.81] → 3.61 [3.61–3.61] (-47%) | 9.82 [9.64–11.0] → 3.08 [2.79–3.38] (-69%) |
+| mikro/mysql | signal | 5 | 29.4 [23.6–30.9] → 34.2 [30.6–43.3] (+16%) | 32.0 [32.0–32.0] → 27.0 [27.0–27.0] (-16%) | 32.0 [32.0–32.0] → 27.0 [27.0–27.0] (-16%) | 12.0 [11.4–13.7] → 7.41 [6.76–8.14] (-38%) |
+| mikro/mysql | sleep | 5 | 12.6 [10.7–15.3] → 23.7 [17.4–25.9] (+88%) | 50.1 [50.1–50.1] → 40.0 [40.0–40.0] (-20%) | 16.7 [16.7–16.7] → 13.3 [13.3–13.3] (-20%) | 21.0 [19.0–24.1] → 8.63 [7.85–11.4] (-59%) |
+| mikro/mysql | child | 5 | 31.0 [29.1–32.9] → 38.1 [21.3–43.6] (+23%) | 92.0 [92.0–92.0] → 73.0 [73.0–73.0] (-21%) | 46.0 [46.0–46.0] → 36.5 [36.5–36.5] (-21%) | 26.1 [24.6–26.8] → 14.2 [12.0–16.4] (-46%) |
+| mikro/mysql | fan | 5 | 9.60 [8.40–11.0] → 12.2 [9.50–12.6] (+27%) | 280 [280–280] → 228 [228–228] (-19%) | 28.0 [28.0–28.0] → 22.8 [22.8–22.8] (-19%) | 67.7 [60.8–72.2] → 35.5 [34.2–36.7] (-48%) |
+| mikro/mysql | stepfan | 5 | 69.4 [55.9–77.8] → 91.1 [75.7–99.8] (+31%) | 37.0 [37.0–37.0] → 33.0 [33.0–33.0] (-11%) | 3.70 [3.70–3.70] → 3.30 [3.30–3.30] (-11%) | 13.7 [12.7–14.6] → 9.25 [9.02–9.82] (-32%) |
 | prisma/mysql | dispatched | 3 | 32.7 [30.0–33.3] → 40.2 [39.4–41.5] (+23%) | 69.0 [69.0–69.0] → 48.0 [48.0–48.0] (-30%) | 13.8 [13.8–13.8] → 9.59 [9.59–9.59] (-30%) | 20.5 [20.1–20.9] → 15.6 [15.3–16.6] (-24%) |
 | prisma/mysql | signal | 3 | 29.8 [28.6–32.1] → 37.2 [35.5–37.9] (+25%) | 40.0 [40.0–40.0] → 35.0 [35.0–35.0] (-13%) | 40.0 [40.0–40.0] → 35.0 [35.0–35.0] (-13%) | 12.4 [11.6–12.5] → 11.1 [11.0–11.6] (-11%) |
 | prisma/mysql | claim | 3 | 51.8 [51.2–56.4] → 63.8 [60.8–65.0] (+23%) | 64.0 [64.0–64.0] → 58.0 [58.0–58.0] (-9%) | 12.8 [12.8–12.8] → 11.6 [11.6–11.6] (-9%) | 15.4 [15.0–15.6] → 13.4 [13.3–14.2] (-13%) |
@@ -127,9 +133,14 @@ Latency, event loop and heap:
 | typeorm/mysql | child | 5 | 5964 [5715–6211] → 5087 [4953–5240] (-15%) | 6424 [6150–6838] → 5521 [5469–5868] (-14%) | – | – | 12.2 [12.2–12.7] → 13.2 [12.5–13.7] (+8%) | 115 [108–118] → 102 [99.2–113] (-12%) |
 | typeorm/mysql | fan | 5 | 13372 [13069–14417] → 12299 [11812–15825] (-8%) | 19701 [18511–20302] → 17060 [16188–22173] (-13%) | – | – | 12.5 [11.8–12.6] → 12.3 [12.0–14.0] (-2%) | 134 [113–187] → 154 [133–170] (+14%) |
 | typeorm/mysql | claim | 5 | 2208 [2141–2355] → 2042 [1977–2083] (-7%) | 3368 [3279–3596] → 3031 [3007–3129] (-10%) | – | – | 12.0 [11.9–13.6] → 12.3 [12.3–12.7] (+3%) | 62.6 [60.3–63.2] → 59.2 [56.7–60.1] (-5%) |
-| mikro/mysql | dispatched | 3 | 5350 [5060–5361] → 3642 [3597–3731] (-32%) | 5998 [5705–6090] → 4326 [4248–4340] (-28%) | 889 [802–958] → 577 [576–596] (-35%) | 1256 [1233–1314] → 822 [795–855] (-35%) | 13.4 [13.3–13.7] → 14.1 [13.8–14.8] (+5%) | 104 [104–106] → 94.2 [92.5–94.2] (-10%) |
-| mikro/mysql | signal | 3 | 4600 [4207–4884] → 3917 [3782–4134] (-15%) | 7053 [6815–7247] → 6068 [5792–6361] (-14%) | – | – | 12.1 [12.0–12.3] → 12.1 [11.8–12.9] (+0%) | 67.0 [66.7–67.3] → 62.1 [61.9–62.1] (-7%) |
-| mikro/mysql | claim | 3 | 2609 [2383–2629] → 2377 [2238–2427] (-9%) | 3981 [3712–4186] → 3562 [3340–3630] (-11%) | – | – | 14.0 [12.6–14.4] → 13.3 [13.0–13.7] (-5%) | 94.3 [93.2–95.5] → 91.0 [90.4–93.4] (-3%) |
+| mikro/mysql | dispatched | 5 | 6580 [5430–6806] → 4027 [3404–5145] (-39%) | 7361 [6135–7950] → 4787 [4030–6186] (-35%) | 1073 [965–1156] → 628 [553–807] (-41%) | 1550 [1254–1821] → 948 [755–1301] (-39%) | 15.1 [13.9–15.8] → 13.8 [12.4–16.3] (-9%) | 103 [99.8–105] → 118 [117–119] (+15%) |
+| mikro/mysql | local | 5 | 2528 [2306–2637] → 1325 [1285–1397] (-48%) | 2937 [2716–3050] → 1556 [1423–1663] (-47%) | – | – | 13.4 [12.6–15.3] → 15.6 [11.9–15.9] (+16%) | 94.4 [93.4–95.8] → 80.5 [72.2–80.7] (-15%) |
+| mikro/mysql | claim | 5 | 3164 [2805–3391] → 2087 [1875–2442] (-34%) | 4640 [4231–5198] → 3130 [2893–3626] (-33%) | – | – | 14.8 [14.0–16.4] → 13.7 [11.9–15.6] (-7%) | 95.7 [93.7–97.4] → 68.6 [68.2–69.2] (-28%) |
+| mikro/mysql | signal | 5 | 5361 [4970–6261] → 4858 [3671–5198] (-9%) | 8341 [8147–10660] → 7174 [5685–8124] (-14%) | – | – | 12.6 [12.2–13.0] → 12.7 [11.5–17.5] (+1%) | 66.5 [66.0–67.4] → 80.0 [79.5–80.4] (+20%) |
+| mikro/mysql | sleep | 5 | 19818 [16585–23159] → 10681 [9667–14455] (-46%) | 22578 [18602–26277] → 12100 [11091–16537] (-46%) | – | – | 13.2 [12.3–15.2] → 12.4 [11.4–13.9] (-6%) | 96.6 [95.9–96.7] → 91.3 [91.1–92.2] (-5%) |
+| mikro/mysql | child | 5 | 7014 [6679–7447] → 5348 [4721–10589] (-24%) | 7561 [7107–7936] → 5943 [5188–11522] (-21%) | – | – | 14.1 [12.5–15.4] → 15.0 [13.0–20.8] (+6%) | 130 [122–134] → 159 [151–162] (+23%) |
+| mikro/mysql | fan | 5 | 17359 [14758–20015] → 13291 [12983–16740] (-23%) | 23930 [21661–28358] → 18186 [17183–23760] (-24%) | – | – | 15.9 [14.1–16.7] → 14.0 [13.6–15.4] (-12%) | 219 [164–232] → 185 [177–188] (-15%) |
+| mikro/mysql | stepfan | 5 | 1583 [1405–1989] → 1200 [1133–1489] (-24%) | 1905 [1520–2264] → 1422 [1305–1606] (-25%) | – | – | 14.9 [13.7–17.8] → 14.0 [13.1–15.6] (-6%) | 97.5 [96.0–99.5] → 108 [102–109] (+11%) |
 | prisma/mysql | dispatched | 3 | 5645 [5605–6214] → 3872 [3762–3949] (-31%) | 6385 [6302–7084] → 4476 [4354–4703] (-30%) | 909 [898–1023] → 623 [599–636] (-31%) | 1442 [1415–1524] → 828 [819–881] (-43%) | 13.4 [13.0–15.0] → 12.8 [12.0–12.9] (-4%) | 112 [110–115] → 105 [101–107] (-6%) |
 | prisma/mysql | signal | 3 | 5278 [4735–5710] → 4260 [4114–4432] (-19%) | 8200 [7644–8552] → 6473 [6449–6836] (-21%) | – | – | 12.2 [11.7–12.8] → 12.4 [11.8–12.7] (+2%) | 94.9 [94.4–96.3] → 92.5 [92.1–93.1] (-3%) |
 | prisma/mysql | claim | 3 | 3683 [3493–3832] → 3250 [3201–3359] (-12%) | 5767 [5259–5786] → 4698 [4611–4930] (-19%) | – | – | 16.5 [15.0–16.5] → 14.6 [14.1–15.1] (-12%) | 158 [156–166] → 158 [133–159] (+0%) |
@@ -190,7 +201,7 @@ Latency, event loop and heap:
 
 ### Transports
 
-1 engine process (drizzle/postgres, or typeorm/mysql for the second db row) and 2 worker
+1 engine process (drizzle/postgres; typeorm/mysql for the second db row; mikro/mysql for the last two) and 2 worker
 processes, 300 five-step workflows, 5 interleaved rounds (the MySQL db row: 3, because 2 of the
 5 baseline rounds failed runs on a deadlock the branch fixes; see below). `SQL/step` is the
 engine's; `worker SQL/step` the db transport workers', counted on their own database user.
@@ -202,6 +213,8 @@ engine's; `worker SQL/step` the db transport workers', counted on their own data
 | drizzle/postgres | db | 5 | 93.0 [65.9–97.1] → 113 [97.9–124] (+22%) | 14.7 [14.7–14.9] → 10.2 [10.1–10.2] (-31%) | 12.4 [12.2–13.3] → 4.06 [3.88–4.28] (-67%) | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 6.65 [6.60–8.94] → 6.38 [5.71–6.66] (-4%) | 2.02 [1.90–2.64] → 1.57 [1.48–1.64] (-22%) |
 | typeorm/mysql | db | 3 | 31.7 [31.2–32.9] → 41.8 [40.5–43.8] (+32%) | 17.2 [17.2–17.5] → 12.3 [12.2–12.3] (-29%) | 17.8 [17.3–17.9] → 11.9 [11.5–12.1] (-33%) | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 13.7 [13.7–14.3] → 9.44 [9.21–9.92] (-31%) | 1.97 [1.92–2.13] → 1.47 [1.40–1.51] (-25%) |
 | drizzle/postgres | sqs | 5 | 72.3 [60.8–77.6] → 84.5 [74.9–85.0] (+17%) | 12.2 [12.2–12.2] → 7.80 [7.80–7.80] (-36%) | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 12.0 [11.5–12.8] → 11.2 [11.1–11.6] (-6%) | 2.05 [1.95–2.19] → 2.01 [1.94–2.10] (-2%) |
+| mikro/mysql | bullmq | 5 | 27.8 [22.2–31.1] → 35.7 [32.3–40.0] (+28%) | 14.1 [14.1–14.1] → 9.80 [9.80–9.80] (-30%) | – | 114 [108–115] → 106 [104–112] (-7%) | 25.1 [23.4–27.3] → 12.4 [11.6–12.9] (-50%) | 1.54 [1.44–1.71] → 1.53 [1.38–1.55] (-1%) |
+| mikro/mysql | worker | 5 | 25.5 [22.3–26.3] → 36.9 [31.7–43.9] (+45%) | 14.0 [14.0–14.0] → 9.80 [9.80–9.80] (-30%) | – | 103 [91.2–108] → 110 [104–111] (+6%) | 26.4 [22.3–28.2] → 12.2 [11.2–12.9] (-54%) | 1.59 [1.17–1.79] → 1.46 [1.36–1.57] (-8%) |
 
 | target | scenario | rounds | wf p50 ms | wf p99 ms | step p50 ms | step p99 ms | loop p99 ms | heap MB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -210,6 +223,8 @@ engine's; `worker SQL/step` the db transport workers', counted on their own data
 | drizzle/postgres | db | 5 | 3008 [2797–4230] → 2288 [1977–2586] (-24%) | 3072 [2922–4327] → 2349 [2065–2687] (-24%) | 147 [78.0–194] → 41.9 [29.0–49.7] (-72%) | 611 [537–1052] → 508 [458–622] (-17%) | 14.2 [12.1–14.4] → 13.4 [12.4–21.3] (-6%) | 91.3 [89.8–94.2] → 100 [87.1–102] (+10%) |
 | typeorm/mysql | db | 3 | 7699 [7506–8078] → 5947 [5661–6229] (-23%) | 8739 [8391–8773] → 6496 [5936–7010] (-26%) | 501 [377–523] → 350 [217–412] (-30%) | 1927 [1861–2096] → 1355 [1248–1722] (-30%) | 14.1 [13.7–14.5] → 13.0 [12.1–14.3] (-8%) | 95.8 [95.1–102] → 94.5 [90.6–97.0] (-1%) |
 | drizzle/postgres | sqs | 5 | 3610 [3350–4387] → 2870 [2797–3273] (-21%) | 3824 [3529–4591] → 3061 [3020–3537] (-20%) | 635 [595–777] → 483 [457–513] (-24%) | 829 [820–1112] → 690 [654–870] (-17%) | 16.5 [16.1–22.3] → 19.4 [16.3–20.1] (+18%) | 105 [101–106] → 105 [101–107] (+0%) |
+| mikro/mysql | bullmq | 5 | 8953 [8001–11185] → 6774 [5774–7392] (-24%) | 9571 [8371–11698] → 7131 [6199–7849] (-25%) | 1600 [1386–2040] → 1130 [944–1229] (-29%) | 1998 [1709–2614] → 1455 [1305–1826] (-27%) | 18.2 [15.5–19.2] → 15.7 [14.1–19.3] (-14%) | 145 [126–168] → 158 [151–160] (+9%) |
+| mikro/mysql | worker | 5 | 10380 [9414–11161] → 6319 [5429–7505] (-39%) | 10859 [9969–11596] → 6927 [5805–8153] (-36%) | 1766 [1605–2043] → 1011 [900–1232] (-43%) | 2079 [1940–2400] → 1461 [1390–1698] (-30%) | 18.6 [17.0–22.0] → 17.2 [16.3–27.0] (-8%) | 134 [128–151] → 153 [152–154] (+15%) |
 
 ### Reading the tables
 
@@ -256,6 +271,7 @@ noted). Statement counts are exact; wall-clock is the median of the rounds.
 | `perf(store-drizzle): the constant-SQL hot path on better-sqlite3` | per-step statements as constant SQL on prepared statements kept per connection | drizzle/sqlite dispatched 179 → 610 wf/s, CPU 7.09 → 1.98 ms/wf, p50 1366 → 405 ms; local 366 → 1816 wf/s; claim 458 → 2210 wf/s (3 rounds) |
 | `perf(store-mikro-orm): a constant-SQL hot path on better-sqlite3` | the per-step statements and every raw round-trip statement on cached better-sqlite3 prepared statements, under Kysely's connection mutex | mikro/sqlite dispatched 127 → 312 wf/s, CPU 10.1 → 4.06 ms/wf, p50 1742 → 741 ms; local 181 → 709; claim 254 → 813 wf/s (3 rounds; statements unchanged) |
 | `perf(store-prisma): constant raw SQL and the round-trip methods on SQLite` | settle-and-read, insert-if-absent and batched claim on SQLite; the per-step reads/writes as constant raw SQL (no query compiler), run reads batched per tick | prisma/sqlite dispatched 87.6 → 189 wf/s, 55.4 → 36.2 SQL/wf, CPU 15.2 → 6.35 ms/wf; local 210 → 613; claim 166 → 617 wf/s (3 rounds) |
+| `perf(store-mikro-orm): the constant-SQL hot path on MySQL` | the same statements on MySQL, as the text MikroORM's raw `execute` sends (values inlined by its `formatQuery`), on its own mysql2 pool; the checkpoint upsert drops the read-back MikroORM's upsert makes without `RETURNING` | mikro/mysql vs the previous tip (5 rounds): dispatched CPU 14.3 → 8.59 ms/wf (wf/s unchanged, database bound); local 65.9 → 78.4 wf/s, 33 → 23 SQL/wf; claim 78.5 → 95.7 wf/s, 28 → 18 SQL/wf; sleep 15.4 → 23.7 wf/s; BullMQ transport 33.1 → 35.7 wf/s, engine CPU 18.3 → 12.4 ms/wf |
 
 ## Per-dialect status of each win
 
@@ -267,7 +283,7 @@ noted). Statement counts are exact; wall-clock is the median of the rounds.
 | Lease + run + wake ids in one round trip | 1 statement (all four stores) | 2 statements where the engine made 3: no `RETURNING` (lock, then a read carrying the ids) | 1 statement (all four stores) |
 | Post-suspend look (wakes + settled steps) in one read | yes (all four stores) | yes | yes |
 | Settle-and-read, insert-if-absent, batched claim | already on pg | already on mysql (no `RETURNING`: the ones that save a statement) | **new**: all four stores (TypeORM on better-sqlite3) |
-| Constant SQL / prepared statements | drizzle on node-postgres (already) | **no**: none of the stores has a builder-free path on MySQL; TypeORM/MikroORM/Prisma build raw SQL already, drizzle has no MySQL store | **new**: drizzle and MikroORM on better-sqlite3 (cached prepared statements); Prisma as constant raw SQL through its adapter (its query compiler skipped; the adapter still prepares each statement, its connection is not reachable). TypeORM's better-sqlite3 driver caches prepared statements itself |
+| Constant SQL / prepared statements | drizzle on node-postgres (already) | **new**: MikroORM (constant SQL on its mysql2 pool, values inlined as the ORM inlines them; no server-side prepare). TypeORM and Prisma keep their builders (TypeORM's MySQL statements are raw already; Prisma's connection is private to its adapter); drizzle has no MySQL store | **new**: drizzle and MikroORM on better-sqlite3 (cached prepared statements); Prisma as constant raw SQL through its adapter (its query compiler skipped; the adapter still prepares each statement, its connection is not reachable). TypeORM's better-sqlite3 driver caches prepared statements itself |
 | db-transport worker: fresh claim not re-checked | yes | yes | n/a (no SQLite db transport) |
 | db-transport worker: one-statement settle | yes (CTE) | **no**: no DML in CTEs; the settle stays a transaction (4 statements, retried on deadlock) | n/a |
 | Lazy step-start announcement | BullMQ transport only, any store | | |
@@ -293,7 +309,7 @@ SQS and event-emitter transports never did; the durable-worker runner does not e
   connection is private to the adapter, and bypassing the adapter would also bypass its transaction
   lock. Left; the query compiler, the larger cost, is skipped.
 - **A MikroORM store with a read scope** (`withScope`, NestJS `scopeReads`) keeps the ORM for its own
-  reads on SQLite (its `namespace` filter would have to be replicated in raw SQL); the round-trip
+  reads on SQLite and MySQL (its `namespace` filter would have to be replicated in raw SQL); the round-trip
   statements, which carry the scope predicate explicitly, still take the hot path.
 - **SQS task queue names**: the transport does not sanitize a step name with `.` into a queue name
   (SQS rejects it; the runs queue is sanitized). Pre-existing, not a performance matter; the bench
@@ -341,6 +357,12 @@ SQS and event-emitter transports never did; the durable-worker runner does not e
     (`debug: true` or `debug: ['query', …]`), and only for an unscoped store; they take Kysely's
     connection mutex like the ORM's own statements, and decline inside a MikroORM transaction. Up to
     256 prepared statements per connection.
+  - MikroORM on MySQL: the same statements bypass the ORM under the same conditions, and also not
+    when the connection has an `onCreateConnection`/`onReserveConnection` hook or a password
+    callback. They go out on the ORM's mysql2 pool as the text MikroORM's raw `execute` sends, so
+    the values are written as the ORM writes them. Their reads go to the primary even when read
+    replicas are configured (the ORM's own reads may go to a replica). Errors come back as
+    MikroORM's exceptions (`driver.convertException`).
   - Prisma on SQLite: the per-step statements are raw SQL through the client (Prisma's `query` log
     events show them as raw SQL), and run reads asked for in the same tick are read in one `IN (…)`
     statement, as Prisma's own `findUnique` batches them.
