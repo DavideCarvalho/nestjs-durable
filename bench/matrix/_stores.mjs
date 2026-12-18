@@ -277,10 +277,17 @@ export async function openStore(pool = 10) {
     const variant = {
       postgres: ['prisma/test.pg.prisma', 'pg-client', 'PRISMA_PG_URL', pgUrl],
       mysql: ['prisma/test.mysql.prisma', 'mysql-client', 'PRISMA_MYSQL_URL', mysqlUrl],
-      sqlite: ['prisma/test.prisma', 'client', 'DATABASE_URL', `file:${sqliteFile}`],
+      // prisma.config.ts reads the URL from PRISMA_PG_URL first, whatever the provider.
+      sqlite: ['prisma/test.prisma', 'client', 'PRISMA_PG_URL', `file:${sqliteFile}`],
     }[DB];
     const [schema, client, envName, url] = variant;
-    const env = { ...process.env, [envName]: url };
+    const env = {
+      ...process.env,
+      PRISMA_PG_URL: undefined,
+      PRISMA_MYSQL_URL: undefined,
+      [envName]: url,
+    };
+    for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
     if (!existsSync(`${dir}/generated/${client}/index.js`) || process.env.BENCH_PRISMA_GENERATE) {
       execFileSync('npx', ['prisma', 'generate', '--schema', schema], {
         cwd: dir,
@@ -290,7 +297,8 @@ export async function openStore(pool = 10) {
     }
     execFileSync(
       'npx',
-      ['prisma', 'db', 'push', '--schema', schema, '--accept-data-loss', '--url', url],
+      // Onto the freshly dropped database (see resetDb): nothing to lose, so no data-loss flag.
+      ['prisma', 'db', 'push', '--schema', schema],
       { cwd: dir, env, stdio: 'ignore' },
     );
     const { PrismaClient } = req(`${dir}/generated/${client}/index.js`);

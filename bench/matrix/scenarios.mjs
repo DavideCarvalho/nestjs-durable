@@ -69,6 +69,23 @@ function countCalls(store) {
       if (typeof value !== 'function' || typeof prop !== 'string') return value;
       return (...args) => {
         storeCalls.set(prop, (storeCalls.get(prop) ?? 0) + 1);
+        if (process.env.BENCH_TRACE_RUN && args[0] === process.env.BENCH_TRACE_RUN) {
+          const t0 = performance.now();
+          const tag = `${prop}(${args
+            .slice(1, 3)
+            .map((a) => JSON.stringify(a)?.slice(0, 40))
+            .join(',')})`;
+          const out = value.apply(target, args);
+          Promise.resolve(out).then((v) =>
+            console.log(
+              `  ${t0.toFixed(1)} +${(performance.now() - t0).toFixed(1)} ${tag} -> ${JSON.stringify(v && typeof v === 'object' && 'lockedBy' in v ? { status: v.status, lockedBy: v.lockedBy } : v)?.slice(0, 60)}`,
+            ),
+          );
+          return out;
+        }
+        if (process.env.BENCH_STORE_STACK === prop && storeCalls.get(prop) <= 3) {
+          console.log(`--- ${prop}`, new Error().stack.split('\n').slice(2, 12).join('\n'));
+        }
         return value.apply(target, args);
       };
     },

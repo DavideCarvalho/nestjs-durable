@@ -79,7 +79,7 @@ const fmt = (x) =>
 for (const [key, per] of results) {
   console.log(`\n## ${key}`);
   const metrics = Object.keys([...per.values()][0][0]);
-  const names = [...per.keys()];
+  const names = builds.map((b) => b.name).filter((n) => per.has(n));
   console.log(`| metric | ${names.join(' | ')} | Δ |`);
   console.log(`| --- | ${names.map(() => '---').join(' | ')} | --- |`);
   for (const metric of metrics) {
