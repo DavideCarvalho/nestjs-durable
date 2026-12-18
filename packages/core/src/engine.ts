@@ -10315,7 +10315,7 @@ export class WorkflowEngine {
     const ctx = warm
       ? undefined
       : createWorkflowCtx(
-          this.ctxHostFor(replay, run.namespace, cont, inheritTenant(run)),
+          this.ctxHostFor(replay, run.namespace, cont, inheritTenant(run), true),
           run.id,
           compensations,
           run.workflow,
@@ -10702,10 +10702,13 @@ export class WorkflowEngine {
     parentNamespace?: string,
     sticky?: StickyContinuation,
     parentTenant?: Pick<StartOptions, 'tenantId' | 'tenantKind'>,
+    /** `replay` is the turn's complete snapshot (see {@link CtxHost.replayComplete}). */
+    replayComplete = false,
   ): CtxHost {
     return {
       store: this.store,
       replay,
+      replayComplete: replay !== undefined && replayComplete,
       sticky,
       clock: this.clock,
       webhookUrl: this.webhookUrl,
