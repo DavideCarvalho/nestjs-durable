@@ -26,12 +26,14 @@ export type StepHandler = (input: unknown, log: StepLogger) => Promise<unknown> 
  * no I/O beyond the handler and `announce`), so every transport — and any language port — can share
  * the exact same completed / failed / no-handler contract instead of re-deriving it. `announce`, when
  * given, is called with the attempt's {@link StepStart} before the handler runs (not for a task with
- * no handler).
+ * no handler) — or, with `opts.announceAfterMs`, only once the handler has run that long (see
+ * {@link RunStepHandlerOptions}).
  */
 export async function runStepHandler(
   task: RemoteTask,
   handler: StepHandler | undefined,
   announce?: (start: StepStart) => Promise<void>,
+  opts: RunStepHandlerOptions = {},
 ): Promise<StepResult> {
   // Stamp the worker's pickup time so the engine can report queue-wait (startedAt − enqueuedAt).
   // This is the one place every transport funnels through, so timing comes for free everywhere.
@@ -46,15 +48,49 @@ export async function runStepHandler(
   // `announce` (a transport's `publishStepStart`) tells the engine this attempt began, before the
   // handler runs, so a step whose worker dies mid-run still leaves its start on the checkpoint.
   // Best-effort: a failed announcement costs that visibility, never the step.
-  if (announce) {
-    await announce({
-      runId: task.runId,
-      seq: task.seq,
-      stepId: task.stepId,
-      startedAt: base.startedAt,
-      attempt: task.attempt,
-    }).catch(() => undefined);
+  const start: StepStart = {
+    runId: task.runId,
+    seq: task.seq,
+    stepId: task.stepId,
+    startedAt: base.startedAt,
+    attempt: task.attempt,
+  };
+  const after = opts.announceAfterMs ?? 0;
+  let lateAnnounce: ReturnType<typeof setTimeout> | undefined;
+  if (announce && after > 0) {
+    // Lazily: a step that settles within `after` sends no start at all (its result carries the
+    // same `startedAt`); a longer one announces then, with the attempt's real start.
+    lateAnnounce = setTimeout(() => {
+      void announce(start).catch(() => undefined);
+    }, after);
+    (lateAnnounce as { unref?: () => void }).unref?.();
+  } else if (announce) {
+    await announce(start).catch(() => undefined);
   }
+  try {
+    return await runHandler(task, handler, base);
+  } finally {
+    if (lateAnnounce !== undefined) clearTimeout(lateAnnounce);
+  }
+}
+
+/** How {@link runStepHandler} announces the attempt's start. */
+export interface RunStepHandlerOptions {
+  /**
+   * Announce the start only if the handler is still running this many ms after it began, instead
+   * of before it runs. A sub-second step then costs no start message (and no engine write) at all;
+   * what is lost is the start of an attempt whose worker dies within this window, so a transport
+   * announces a redelivered attempt (one whose job was taken before) eagerly. `0` or absent: before
+   * the handler, as always.
+   */
+  announceAfterMs?: number | undefined;
+}
+
+async function runHandler(
+  task: RemoteTask,
+  handler: StepHandler,
+  base: { runId: string; seq: number; stepId: string; startedAt: number },
+): Promise<StepResult> {
   const events: StepEvent[] = [];
   const withEvents = (result: StepResult): StepResult =>
     events.length > 0 ? { ...result, events } : result;
