@@ -33,6 +33,7 @@ import {
   type StepCheckpoint,
   type StepError,
   type StepEvent,
+  type StepResultSettlement,
   type StepSettlement,
   singletonAdmissionDenialPatch,
   singletonAdmissionTags,
@@ -55,6 +56,7 @@ import {
   like,
   lt,
   lte,
+  notExists,
   notInArray,
   or,
   type SQL,
@@ -702,6 +704,181 @@ export class DrizzleStateStore implements StateStore {
         ),
       );
     return (result as { changes?: number }).changes === 1;
+  }
+
+  // --- The round-trip-saving optional methods: one `UPDATE … RETURNING` / one read each (SQLite has
+  // RETURNING since 3.35, which `insertIfAbsent`-style writes here already required). ------------
+
+  /** The lease-take predicate of {@link tryLockRun}. */
+  private lockable(runId: string, nowMs: number): SQL | undefined {
+    return and(
+      eq(workflowRuns.id, runId),
+      or(isNull(workflowRuns.lockedUntil), lte(workflowRuns.lockedUntil, nowMs)),
+    );
+  }
+
+  async tryLockRunAndGet(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+  ): Promise<WorkflowRun | null> {
+    const rows = await this.db
+      .update(workflowRuns)
+      .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
+      .where(this.lockable(runId, nowMs))
+      .returning();
+    return rows[0] ? fromRunRow(rows[0]) : null;
+  }
+
+  async tryLockRunAndGetWithEvents(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    const rows = await this.db
+      .update(workflowRuns)
+      .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
+      .where(this.lockable(runId, nowMs))
+      .returning({
+        ...getTableColumns(workflowRuns),
+        eventIds: eventIdsJson(eventName, eventLimit),
+      });
+    const [row] = rows;
+    if (!row) return null;
+    const { eventIds, ...run } = row;
+    return { run: fromRunRow(run as RunRow), eventIds: parseIds(eventIds) };
+  }
+
+  async listEventIdsAndSettledSeqs(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    const settled =
+      seqs.length === 0
+        ? sql`'[]'`
+        : sql`(SELECT json_group_array(${stepCheckpoints.seq}) FROM ${stepCheckpoints} WHERE ${and(
+            eq(stepCheckpoints.runId, runId),
+            inArray(stepCheckpoints.seq, seqs),
+            inArray(stepCheckpoints.status, ['completed', 'failed']),
+          )})`;
+    const rows = (await this.db.all(
+      sql`SELECT ${eventIdsJson(eventName, eventLimit)} AS event_ids, ${settled} AS settled`,
+    )) as { event_ids: unknown; settled: unknown }[];
+    const [row] = rows;
+    return {
+      eventIds: parseIds(row?.event_ids),
+      settledSeqs: parseIds(row?.settled).map(Number),
+    };
+  }
+
+  async insertCheckpointIfAbsent(checkpoint: StepCheckpoint): Promise<boolean> {
+    const rows = await this.db
+      .insert(stepCheckpoints)
+      .values(toCheckpointRow(checkpoint))
+      .onConflictDoNothing({ target: [stepCheckpoints.runId, stepCheckpoints.seq] })
+      .returning({ seq: stepCheckpoints.seq });
+    return rows.length === 1;
+  }
+
+  async settleResultsIfPending(
+    results: StepResultSettlement[],
+  ): Promise<(StepCheckpoint | null)[]> {
+    const out: (StepCheckpoint | null)[] = results.map(() => null);
+    // A later entry for a row an earlier one settles loses: only the first of each row is sent.
+    const seen = new Set<string>();
+    const sent = results.flatMap((r, i) => {
+      const key = checkpointKey(r.runId, r.seq);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [i];
+    });
+    if (sent.length === 0) return out;
+    const { input: _input, ...columns } = getTableColumns(stepCheckpoints);
+    const settle = (db: DrizzleSqlite, s: StepResultSettlement) =>
+      db
+        .update(stepCheckpoints)
+        .set(settledSet(s))
+        .where(
+          and(
+            eq(stepCheckpoints.runId, s.runId),
+            eq(stepCheckpoints.seq, s.seq),
+            eq(stepCheckpoints.status, 'pending'),
+            notExists(
+              this.db
+                .select({ id: workflowRuns.id })
+                .from(workflowRuns)
+                .where(
+                  and(
+                    eq(workflowRuns.id, s.runId),
+                    inArray(workflowRuns.status, ['cancelled', 'completed']),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .returning(columns);
+    const take = (i: number, rows: Omit<CheckpointRow, 'input'>[]) => {
+      const [row] = rows;
+      if (row) out[i] = fromCheckpointRow({ ...row, input: null });
+    };
+    if (sent.length === 1) {
+      const only = sent[0] as number;
+      take(only, await settle(this.db, results[only] as StepResultSettlement));
+      return out;
+    }
+    // Several: in one transaction, so a rejection writes nothing. The callback stays synchronous on
+    // better-sqlite3; libSQL returns promises.
+    await this.db.transaction((tx) =>
+      inSequence(
+        sent.map((i) => () => {
+          const rows = settle(tx as DrizzleSqlite, results[i] as StepResultSettlement).all();
+          return rows instanceof Promise
+            ? rows.then((r) => take(i, r as Omit<CheckpointRow, 'input'>[]))
+            : take(i, rows as Omit<CheckpointRow, 'input'>[]);
+        }),
+      ),
+    );
+    return out;
+  }
+
+  async claimPendingRuns(
+    limit: number,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    namespace?: string,
+  ): Promise<WorkflowRun[]> {
+    if (limit <= 0) return [];
+    // One statement: SQLite runs one writer at a time, so the rows picked are the rows leased.
+    const picked = this.db
+      .select({ id: workflowRuns.id })
+      .from(workflowRuns)
+      .where(
+        and(
+          eq(workflowRuns.status, 'pending'),
+          or(isNull(workflowRuns.lockedUntil), lte(workflowRuns.lockedUntil, nowMs)),
+          namespaceFilter(namespace),
+        ),
+      )
+      .orderBy(asc(workflowRuns.createdAt), asc(workflowRuns.id))
+      .limit(limit);
+    const rows = await withTenantColumnsHint(
+      'sqlite',
+      this.db
+        .update(workflowRuns)
+        .set({ lockedBy: owner, lockedUntil: leaseUntilMs })
+        .where(inArray(workflowRuns.id, picked))
+        .returning(),
+    );
+    return rows
+      .map(fromRunRow)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
   }
 
   async releaseRunLock(runId: string, owner?: string): Promise<void> {
@@ -1603,6 +1780,51 @@ function fromCheckpointRow(row: CheckpointRow): StepCheckpoint {
     startedAt: new Date(row.startedAt),
     finishedAt: new Date(row.finishedAt),
   };
+}
+
+/**
+ * The ids `listBufferedEvents(name, limit)` lists, as a JSON array (a scalar subquery, so it rides
+ * another statement's `RETURNING` or `SELECT`).
+ */
+function eventIdsJson(name: string, limit: number): SQL<unknown> {
+  return sql<unknown>`(SELECT json_group_array("id") FROM (SELECT "id" FROM ${bufferedEvents} WHERE "name" = ${name} ORDER BY "published_at", "id" LIMIT ${limit}))`;
+}
+
+/** A JSON array read back from SQLite (text, or already parsed by the driver). */
+function parseIds(value: unknown): string[] {
+  const list = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+  return Array.isArray(list) ? list.map(String) : [];
+}
+
+/**
+ * The columns a step result settles (see `StepResultSettlement`): `output` only for a completed
+ * result, `startedAt` only when it has one, `events` merged after the stored ones in SQL exactly as
+ * `mergeSettledEvents` merges them (the stored JSON array text, then the result's; the result's when
+ * either side is not an array), `wakeAt` cleared.
+ */
+function settledSet(s: StepResultSettlement): Record<string, unknown> {
+  const set: Record<string, unknown> = {
+    status: s.status,
+    error: s.error ?? null,
+    finishedAt: s.finishedAt.getTime(),
+    wakeAt: null,
+  };
+  if (s.status === 'completed') set.output = s.output ?? null;
+  if (s.startedAt) set.startedAt = s.startedAt.getTime();
+  const events = s.events as unknown;
+  if (events == null) return set;
+  if (!Array.isArray(events)) {
+    set.events = events;
+    return set;
+  }
+  const col = stepCheckpoints.events;
+  if (events.length === 0) {
+    set.events = sql`CASE WHEN json_valid(${col}) THEN (CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END) ELSE '[]' END`;
+    return set;
+  }
+  const text = JSON.stringify(events);
+  set.events = sql`CASE WHEN json_valid(${col}) THEN (CASE WHEN json_type(${col}) = 'array' AND json_array_length(${col}) > 0 THEN substr(${col}, 1, length(${col}) - 1) || ',' || substr(${text}, 2) ELSE ${text} END) ELSE ${text} END`;
+  return set;
 }
 
 type ScheduleRow = typeof durableSchedules.$inferSelect;
