@@ -100,11 +100,55 @@ import {
   StepCheckpointEntity,
   WorkflowRunEntity,
 } from './entities';
+import { type LiteHot, liteHotFor } from './hot-path';
 import {
   type DurableSchemaLogger,
   durableTableSchema,
   ensureMikroOrmDurableSchema,
 } from './schema';
+
+/**
+ * The hot path of a store on SQLite or MySQL (see `hot-path.ts`), built on first use; `resolved`
+ * once it is known, `undefined` when the connection cannot take it.
+ */
+class LiteHotHolder {
+  private pending?: Promise<LiteHot | undefined>;
+  resolved?: LiteHot | undefined;
+
+  private static readonly byOrm = new WeakMap<MikroORM, LiteHotHolder>();
+
+  /** The holder of `orm`, shared by every store on it (a scoped view, an unscoped one). */
+  static of(orm: MikroORM, dialect: 'sqlite' | 'mysql'): LiteHotHolder {
+    let holder = LiteHotHolder.byOrm.get(orm);
+    if (!holder) {
+      holder = new LiteHotHolder(orm, dialect);
+      LiteHotHolder.byOrm.set(orm, holder);
+    }
+    return holder;
+  }
+
+  private constructor(
+    private readonly orm: MikroORM,
+    private readonly dialect: 'sqlite' | 'mysql',
+  ) {}
+
+  /** The hot path when a statement may take it now (outside a MikroORM transaction). */
+  async now(): Promise<LiteHot | undefined> {
+    this.pending ??= liteHotFor(this.orm, this.dialect, {
+      runs: WorkflowRunEntity,
+      cps: StepCheckpointEntity,
+      events: BufferedEventEntity,
+      attributes: RunAttributeEntity,
+    })
+      .catch(() => undefined)
+      .then((hot) => {
+        this.resolved = hot;
+        return hot;
+      });
+    const hot = this.resolved ?? (await this.pending);
+    return hot && !hot.path.inTransaction() ? hot : undefined;
+  }
+}
 
 /** The schema an entity's table lives in (`durableEntities({ schema })`), if any. */
 function metaSchema(meta: { schema?: string | undefined }): string | undefined {
@@ -171,8 +215,27 @@ export interface MikroOrmStateStoreOptions {
  */
 export class MikroOrmStateStore implements StateStore {
   private readonly scopeNamespace: string | undefined;
-  // The round-trip-saving optional methods, bound on Postgres and MySQL (see
-  // `MikroOrmRoundTrips`); absent on SQLite, where the engine's read-then-write calls are used.
+  /**
+   * The hot path for this store's own statements: SQLite (better-sqlite3) or MySQL (mysql2), and
+   * unscoped only (a scoped store's reads go through MikroORM's `namespace` filter).
+   */
+  private readonly lite?: LiteHotHolder;
+  // The round-trip-saving optional methods, bound on Postgres, MySQL and SQLite (see
+  // `MikroOrmRoundTrips`); any other platform gets the engine's read-then-write calls.
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
   readonly settleResultsIfPending?: (
     results: StepResultSettlement[],
   ) => Promise<(StepCheckpoint | null)[]>;
@@ -208,19 +271,30 @@ export class MikroOrmStateStore implements StateStore {
       ? 'postgres'
       : platform.includes('mysql')
         ? 'mysql'
-        : undefined;
+        : platform.includes('sqlite')
+          ? 'sqlite'
+          : undefined;
     if (!dialect) return;
+    const holder =
+      dialect === 'sqlite' || dialect === 'mysql' ? LiteHotHolder.of(orm, dialect) : undefined;
+    if (holder && this.scopeNamespace === undefined) this.lite = holder;
     const fast = new MikroOrmRoundTrips(
       () => this.orm.em.fork(),
       dialect,
       this.scopeNamespace,
       this,
+      holder,
     );
     this.insertCheckpointIfAbsent = (cp) => fast.insertCheckpointIfAbsent(cp);
     this.settleResultsIfPending = (results) => fast.settleResultsIfPending(results);
     this.claimPendingRuns = (limit, owner, until, now, ns) =>
       fast.claimPendingRuns(limit, owner, until, now, ns);
-    if (dialect === 'postgres') {
+    this.tryLockRunAndGetWithEvents = (runId, owner, until, now, eventName, limit) =>
+      fast.tryLockRunAndGetWithEvents(runId, owner, until, now, eventName, limit);
+    this.listEventIdsAndSettledSeqs = (eventName, limit, runId, seqs) =>
+      fast.listEventIdsAndSettledSeqs(eventName, limit, runId, seqs);
+    // MySQL has no RETURNING: a lock and a read are two statements either way.
+    if (dialect !== 'mysql') {
       this.tryLockRunAndGet = (runId, owner, until, now) =>
         fast.tryLockRunAndGet(runId, owner, until, now);
     }
@@ -234,6 +308,15 @@ export class MikroOrmStateStore implements StateStore {
    */
   withScope(scope: { namespace?: string }): MikroOrmStateStore {
     return new MikroOrmStateStore(this.orm, { ...this.opts, scope });
+  }
+
+  private unscopedView?: MikroOrmStateStore;
+
+  /** This store without a read scope (itself when it has none), made once. */
+  private unscoped(): MikroOrmStateStore {
+    if (this.scopeNamespace === undefined) return this;
+    this.unscopedView ??= this.withScope({});
+    return this.unscopedView;
   }
 
   /**
@@ -319,6 +402,15 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async createRun(run: WorkflowRun): Promise<void> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot && normalizeAttributeRows(run.id, run.searchAttributes).length === 0) {
+      await hot.path.run(
+        hot.sql.INSERT_RUN,
+        hot.runs.encodeRow(toRunEntity(run) as unknown as Record<string, unknown>),
+      );
+      await hot.path.run(hot.sql.CLEAR_ATTRIBUTES, [run.id]);
+      return;
+    }
     // One INSERT: a flush would wrap it in a transaction of its own.
     await this.fork().insert(WorkflowRunEntity, toRunEntity(run));
     await this.reindexAttributes(run.id, run.searchAttributes);
@@ -329,7 +421,7 @@ export class MikroOrmStateStore implements StateStore {
     const patch =
       inputPatch.status && TERMINAL_RUN_STATUSES.includes(inputPatch.status)
         ? await clearTerminalSingletonAdmission(runId, inputPatch, (id) =>
-            this.withScope({}).getRun(id),
+            this.unscoped().getRun(id),
           )
         : inputPatch;
     // One UPDATE of the patched columns, as updateRunIf writes them, instead of a read of the row and
@@ -357,17 +449,25 @@ export class MikroOrmStateStore implements StateStore {
     const patch =
       inputPatch.status && TERMINAL_RUN_STATUSES.includes(inputPatch.status)
         ? await clearTerminalSingletonAdmission(runId, inputPatch, (id) =>
-            this.withScope({}).getRun(id),
+            this.unscoped().getRun(id),
           )
         : inputPatch;
     const data = runUpdateData(patch);
-    const em = this.fork();
     let applied: boolean;
-    if (Object.keys(data).length) {
+    const hot = this.lite && Object.keys(data).length ? await this.lite.now() : undefined;
+    if (hot) {
+      const keys = Object.keys(data);
+      applied =
+        (await hot.path.run(hot.sql.updateRunIf(keys, expectedStatuses.length), [
+          ...keys.map((k) => hot.runs.encode(k, data[k])),
+          runId,
+          ...expectedStatuses,
+        ])) > 0;
+    } else if (Object.keys(data).length) {
       // One conditional UPDATE: the status predicate is the compare, the changed-row count the
       // answer, and a missing row matches nothing.
       applied =
-        (await em.nativeUpdate(
+        (await this.fork().nativeUpdate(
           WorkflowRunEntity,
           { id: runId, status: { $in: expectedStatuses } },
           data,
@@ -375,7 +475,10 @@ export class MikroOrmStateStore implements StateStore {
     } else {
       // Nothing to write but (maybe) the attribute side-table: the compare is a read.
       applied =
-        (await em.count(WorkflowRunEntity, { id: runId, status: { $in: expectedStatuses } })) > 0;
+        (await this.fork().count(WorkflowRunEntity, {
+          id: runId,
+          status: { $in: expectedStatuses },
+        })) > 0;
     }
     if (applied && 'searchAttributes' in patch)
       await this.reindexAttributes(runId, patch.searchAttributes);
@@ -396,6 +499,11 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async getRun(runId: string): Promise<WorkflowRun | null> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      const [raw] = await hot.path.all(hot.sql.SELECT_RUN, [runId]);
+      return raw ? fromRunEntity(hot.runs.decode<WorkflowRunEntity>(raw)) : null;
+    }
     const em = this.fork();
     const entity = await em.findOne(WorkflowRunEntity, { id: runId });
     return entity ? fromRunEntity(entity) : null;
@@ -512,6 +620,14 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async saveCheckpoint(checkpoint: StepCheckpoint): Promise<void> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      await hot.path.run(
+        hot.sql.UPSERT_CHECKPOINT,
+        hot.cps.encodeRow(toCheckpointEntity(checkpoint) as unknown as Record<string, unknown>),
+      );
+      return;
+    }
     const em = this.fork();
     await em.upsert(StepCheckpointEntity, toCheckpointEntity(checkpoint));
     await em.flush();
@@ -713,6 +829,13 @@ export class MikroOrmStateStore implements StateStore {
     leaseUntilMs: number,
     nowMs: number,
   ): Promise<boolean> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      const at = (ms: number) => hot.runs.encode('lockedUntil', new Date(ms));
+      return (
+        (await hot.path.run(hot.sql.LOCK_RUN, [owner, at(leaseUntilMs), runId, at(nowMs)])) === 1
+      );
+    }
     const em = this.fork();
     const affected = await em.nativeUpdate(
       WorkflowRunEntity,
@@ -1179,15 +1302,24 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async listCheckpointsForReplay(runId: string): Promise<StepCheckpoint[]> {
-    const em = this.fork();
-    const rows = await selectCheckpointRows(em, { runId }, checkpointFieldsWithoutInput(em));
+    let forked: EntityManager | undefined;
+    const fork = () => {
+      forked ??= this.fork();
+      return forked;
+    };
+    const hot = this.lite && (await this.lite.now());
+    const rows = hot
+      ? (await hot.path.all(hot.sql.SELECT_REPLAY, [runId])).map((raw) =>
+          hot.cpsNoInput.decode<StepCheckpointEntity>(raw),
+        )
+      : await selectCheckpointRows(fork(), { runId }, checkpointFieldsWithoutInput(fork()));
     // An open or failed step keeps its input; read by seq, so a row settled since is still filled.
     const open = rows.filter((row) => row.status !== 'completed').map((row) => row.seq);
     if (open.length > 0) {
       const inputs = new Map<number, unknown>();
       for (let at = 0; at < open.length; at += 500) {
         const found = await selectCheckpointRows(
-          em,
+          fork(),
           { runId, seq: { $in: open.slice(at, at + 500) } },
           ['seq', 'input'],
         );
@@ -1581,6 +1713,13 @@ export class MikroOrmStateStore implements StateStore {
     name: string,
     limit: number,
   ): Promise<Array<{ id: string; payload: unknown; publishedAt: number }>> {
+    const hot = this.lite && (await this.lite.now());
+    if (hot) {
+      return (await hot.path.all(hot.sql.LIST_BUFFERED_EVENTS, [name, limit])).map((raw) => {
+        const e = hot.events.decode<BufferedEventEntity>(raw);
+        return { id: e.id, payload: e.payload ?? undefined, publishedAt: e.publishedAt.getTime() };
+      });
+    }
     const em = this.fork();
     const rows = await em.find(
       BufferedEventEntity,
@@ -1949,16 +2088,171 @@ function fromScheduleEntity(e: ScheduleEntity): ScheduleRecord {
  */
 class MikroOrmRoundTrips {
   private readonly pg: boolean;
+  private readonly sqlite: boolean;
   private cpTypes?: Promise<Map<string, string>>;
 
   constructor(
     private readonly fork: () => EntityManager,
-    dialect: 'postgres' | 'mysql',
+    dialect: 'postgres' | 'mysql' | 'sqlite',
     private readonly scope: string | undefined,
     /** The store itself, whose batched plain calls settle a MySQL batch. */
     private readonly store: StateStore,
+    /** The SQLite or MySQL hot path its raw statements take when they can. */
+    private readonly lite?: LiteHotHolder,
   ) {
     this.pg = dialect === 'postgres';
+    this.sqlite = dialect === 'sqlite';
+  }
+
+  /**
+   * The ids `listBufferedEvents(name, limit)` lists, as a scalar subquery aggregating them (a
+   * Postgres array, a MySQL or SQLite JSON array); its two `?` are the name and the limit.
+   */
+  private eventIdsAgg(em: EntityManager): string {
+    const E = BufferedEventEntity;
+    const id = this.c(em, E, 'id');
+    const picked = `SELECT ${id} FROM ${this.table(em, E)} WHERE ${this.c(em, E, 'name')} = ? ORDER BY ${this.c(em, E, 'publishedAt')}, ${id} LIMIT ?`;
+    if (this.pg) return `ARRAY(${picked})`;
+    if (this.sqlite) return `(SELECT json_group_array(${id}) FROM (${picked}) AS picked)`;
+    return `(SELECT JSON_ARRAYAGG(picked.${id}) FROM (${picked}) AS picked)`;
+  }
+
+  /** An aggregate read back: a Postgres array, or a JSON array (text, or parsed by the driver). */
+  private list(value: unknown): unknown[] {
+    const parsed = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  async tryLockRunAndGetWithEvents(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    const em = this.fork();
+    const R = WorkflowRunEntity;
+    const until = this.c(em, R, 'lockedUntil');
+    const scope = this.scope !== undefined ? ` AND ${this.c(em, R, 'namespace')} = ?` : '';
+    const lock = `UPDATE ${this.table(em, R)} SET ${this.c(em, R, 'lockedBy')} = ?, ${until} = ? WHERE ${this.c(em, R, 'id')} = ? AND (${until} IS NULL OR ${until} <= ?)${scope}`;
+    const params = [
+      owner,
+      this.bind(em, R, 'lockedUntil', new Date(leaseUntilMs)),
+      runId,
+      this.bind(em, R, 'lockedUntil', new Date(nowMs)),
+      ...(this.scope !== undefined ? [this.scope] : []),
+    ];
+    let raw: Record<string, unknown> | undefined;
+    if (this.pg || this.sqlite) {
+      [raw] = this.rows(
+        await this.run(em, `${lock} RETURNING *, ${this.eventIdsAgg(em)} AS __event_ids`, [
+          ...params,
+          eventName,
+          eventLimit,
+        ]),
+      );
+    } else {
+      // MySQL: no RETURNING, so the lock and then the read, which takes the ids along.
+      if (!this.affected(await this.run(em, lock, params, 'run'))) return null;
+      [raw] = this.rows(
+        await this.run(
+          em,
+          `SELECT r.*, ${this.eventIdsAgg(em)} AS __event_ids FROM ${this.table(em, R)} r WHERE r.${this.c(em, R, 'id')} = ?`,
+          [eventName, eventLimit, runId],
+        ),
+      );
+    }
+    if (!raw) return null;
+    const { __event_ids: ids, ...row } = raw;
+    return { run: this.runFromRow(em, row), eventIds: this.list(ids).map(String) };
+  }
+
+  async listEventIdsAndSettledSeqs(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    const em = this.fork();
+    const K = StepCheckpointEntity;
+    const seq = this.c(em, K, 'seq');
+    let settled = this.pg ? `'{}'::integer[]` : `'[]'`;
+    if (seqs.length > 0) {
+      const picked = `SELECT ${seq} FROM ${this.table(em, K)} WHERE ${this.c(em, K, 'runId')} = ? AND ${seq} IN (${seqs.map(() => '?').join(', ')}) AND ${this.c(em, K, 'status')} IN ('completed', 'failed')`;
+      settled = this.pg
+        ? `ARRAY(${picked})`
+        : this.sqlite
+          ? `(SELECT json_group_array(${seq}) FROM (${picked}) AS picked)`
+          : `(SELECT JSON_ARRAYAGG(picked.${seq}) FROM (${picked}) AS picked)`;
+    }
+    const [raw] = this.rows(
+      await this.run(em, `SELECT ${this.eventIdsAgg(em)} AS event_ids, ${settled} AS settled`, [
+        eventName,
+        eventLimit,
+        ...(seqs.length > 0 ? [runId, ...seqs] : []),
+      ]),
+    );
+    return {
+      eventIds: this.list(raw?.event_ids).map(String),
+      settledSeqs: this.list(raw?.settled).map(Number),
+    };
+  }
+
+  /**
+   * One result settled on SQLite: the conditional UPDATE, returning the row without its input. The
+   * events merge as `mergeSettledEvents` merges them, on the JSON text the column stores: the
+   * stored array's text, then the result's; the result's when either side is not an array.
+   */
+  private async settleOneSqlite(
+    em: EntityManager,
+    s: StepResultSettlement,
+  ): Promise<StepCheckpoint | null> {
+    const K = StepCheckpointEntity;
+    const R = WorkflowRunEntity;
+    const c = (prop: string) => this.c(em, K, prop);
+    const sets = [`${c('status')} = ?`, `${c('error')} = ?`, `${c('finishedAt')} = ?`];
+    const values: unknown[] = [
+      s.status,
+      this.bind(em, K, 'error', s.error),
+      this.bind(em, K, 'finishedAt', s.finishedAt),
+    ];
+    sets.push(`${c('wakeAt')} = NULL`);
+    if (s.status === 'completed') {
+      sets.push(`${c('output')} = ?`);
+      values.push(this.bind(em, K, 'output', s.output));
+    }
+    if (s.startedAt) {
+      sets.push(`${c('startedAt')} = ?`);
+      values.push(this.bind(em, K, 'startedAt', s.startedAt));
+    }
+    const events = s.events as unknown;
+    if (events != null) {
+      const ev = c('events');
+      const text = this.bind(em, K, 'events', events);
+      if (!Array.isArray(events)) {
+        sets.push(`${ev} = ?`);
+        values.push(text);
+      } else if (events.length === 0) {
+        sets.push(
+          `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' THEN ${ev} ELSE '[]' END) ELSE '[]' END`,
+        );
+      } else {
+        sets.push(
+          `${ev} = CASE WHEN json_valid(${ev}) THEN (CASE WHEN json_type(${ev}) = 'array' AND json_array_length(${ev}) > 0 THEN substr(${ev}, 1, length(${ev}) - 1) || ',' || substr(?, 2) ELSE ? END) ELSE ? END`,
+        );
+        values.push(text, text, text);
+      }
+    }
+    const table = this.table(em, K);
+    const [row] = this.rows(
+      await this.run(
+        em,
+        `UPDATE ${table} SET ${sets.join(', ')} WHERE ${c('runId')} = ? AND ${c('seq')} = ? AND ${c('status')} = 'pending' AND NOT EXISTS (SELECT 1 FROM ${this.table(em, R)} r WHERE r.${this.c(em, R, 'id')} = ${table}.${c('runId')} AND r.${this.c(em, R, 'status')} IN ('cancelled', 'completed')) RETURNING ${this.settledColumns(em, '')}`,
+        [...values, s.runId, s.seq],
+      ),
+    );
+    return row ? this.checkpointFromRow(em, row) : null;
   }
 
   private q(em: EntityManager, name: string): string {
@@ -1988,13 +2282,32 @@ class MikroOrmRoundTrips {
     return name;
   }
 
+  /** Quoted names by entity, then property (`''` for the table): the metadata does not change. */
+  private readonly names = new Map<unknown, Map<string, string>>();
+
+  private named(entity: unknown, key: string, make: () => string): string {
+    let per = this.names.get(entity);
+    if (!per) {
+      per = new Map();
+      this.names.set(entity, per);
+    }
+    let name = per.get(key);
+    if (name === undefined) {
+      name = make();
+      per.set(key, name);
+    }
+    return name;
+  }
+
   private c(em: EntityManager, entity: unknown, property: string): string {
-    return this.q(em, this.field(em, entity, property));
+    return this.named(entity, property, () => this.q(em, this.field(em, entity, property)));
   }
 
   private table(em: EntityManager, entity: unknown): string {
-    const meta = this.meta(em, entity);
-    return tableRef((id) => this.q(em, id), meta.tableName, metaSchema(meta));
+    return this.named(entity, '', () => {
+      const meta = this.meta(em, entity);
+      return tableRef((id) => this.q(em, id), meta.tableName, metaSchema(meta));
+    });
   }
 
   /**
@@ -2015,6 +2328,16 @@ class MikroOrmRoundTrips {
     params: unknown[],
     method: 'all' | 'run' = 'all',
   ): Promise<unknown> {
+    // On SQLite or MySQL, outside a transaction: the hot path's connection (hot-path.ts).
+    if (this.lite && !em.getTransactionContext()) {
+      const hot = await this.lite.now();
+      if (hot) {
+        const values = params.map(hot.value);
+        return method === 'all'
+          ? hot.path.all(sql, values)
+          : { affectedRows: await hot.path.run(sql, values) };
+      }
+    }
     const connection = em.getConnection() as unknown as {
       execute(sql: string, params: unknown[], method: string, ctx?: unknown): Promise<unknown>;
     };
@@ -2035,10 +2358,14 @@ class MikroOrmRoundTrips {
   }
 
   private runFromRow(em: EntityManager, raw: Record<string, unknown>): WorkflowRun {
+    const hot = this.lite?.resolved;
+    if (hot) return fromRunEntity(hot.runs.decode<WorkflowRunEntity>(raw));
     return fromRunEntity(em.map(WorkflowRunEntity, raw) as WorkflowRunEntity);
   }
 
   private checkpointFromRow(em: EntityManager, raw: Record<string, unknown>): StepCheckpoint {
+    const hot = this.lite?.resolved;
+    if (hot) return fromCheckpointEntity(hot.cps.decode<StepCheckpointEntity>(raw));
     return fromCheckpointEntity(em.map(StepCheckpointEntity, raw) as StepCheckpointEntity);
   }
 
@@ -2076,6 +2403,12 @@ class MikroOrmRoundTrips {
   }
 
   async insertCheckpointIfAbsent(checkpoint: StepCheckpoint): Promise<boolean> {
+    const hot = await this.lite?.now();
+    if (hot) {
+      return hot.insertCheckpointIfAbsent(
+        hot.cps.encodeRow(toCheckpointEntity(checkpoint) as unknown as Record<string, unknown>),
+      );
+    }
     // A plain insert: a row already there fails the primary key, which MikroORM reports as a
     // unique-constraint violation on every dialect.
     try {
@@ -2123,6 +2456,21 @@ class MikroOrmRoundTrips {
     const R = WorkflowRunEntity;
     const c = (prop: string) => this.c(em, K, prop);
     const finished = `NOT EXISTS (SELECT 1 FROM ${this.table(em, R)} r WHERE r.${this.c(em, R, 'id')} = c.${c('runId')} AND r.${this.c(em, R, 'status')} IN ('cancelled', 'completed'))`;
+    if (this.sqlite) {
+      // One `UPDATE … RETURNING` per result; several in one transaction, so a rejection writes
+      // nothing (SQLite runs one writer at a time either way).
+      if (sent.length === 1) {
+        const only = sent[0] as number;
+        out[only] = await this.settleOneSqlite(em, results[only] as StepResultSettlement);
+        return out;
+      }
+      await em.transactional(async (tx) => {
+        for (const i of sent) {
+          out[i] = await this.settleOneSqlite(tx, results[i] as StepResultSettlement);
+        }
+      });
+      return out;
+    }
     if (!this.pg && sent.length > 1) {
       // MySQL batch: the store's batched calls, a fixed number of statements however wide it is.
       return settleResultsWithPlainCalls(this.store, results);
@@ -2241,6 +2589,15 @@ class MikroOrmRoundTrips {
         `WITH claimed AS MATERIALIZED (SELECT ${c('id')} AS claimed_id FROM ${this.table(em, R)} WHERE ${where} ORDER BY ${c('createdAt')}, ${c('id')} LIMIT ? FOR UPDATE SKIP LOCKED) UPDATE ${this.table(em, R)} AS r SET ${c('lockedBy')} = ?, ${c('lockedUntil')} = ? FROM claimed WHERE r.${c('id')} = claimed.claimed_id RETURNING r.*`,
         // `?` placeholders bind in order: the CTE's (now, namespace filters, limit) come first.
         [now, ...filters, limit, owner, until],
+      );
+      return sort(this.rows(out).map((raw) => this.runFromRow(em, raw)));
+    }
+    if (this.sqlite) {
+      // One statement: SQLite runs one writer at a time, so the rows picked are the rows leased.
+      const out = await this.run(
+        em,
+        `UPDATE ${this.table(em, R)} SET ${c('lockedBy')} = ?, ${c('lockedUntil')} = ? WHERE ${c('id')} IN (SELECT ${c('id')} FROM ${this.table(em, R)} WHERE ${where} ORDER BY ${c('createdAt')}, ${c('id')} LIMIT ?) RETURNING *`,
+        [owner, until, now, ...filters, limit],
       );
       return sort(this.rows(out).map((raw) => this.runFromRow(em, raw)));
     }

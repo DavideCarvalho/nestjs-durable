@@ -221,19 +221,20 @@ const MID_TURN = [
   },
 ];
 
-/** Where the instance holding a run's lease goes down, and the first call it never gets an answer to. */
+/**
+ * Where the instance holding a run's lease goes down, and the first call it never gets an answer to.
+ * A turn's suspension lets go of the lease in its own write, so the holder's first act after it is
+ * the look at the kept wakes, which keeps the run due before it asks for the turn: going down before
+ * that look leaves the same gap as going down between a suspension and a look made while still
+ * holding the lease (one look and one timer write either way).
+ */
 const HOLDER_DIES = [
   {
     when: 'after deciding to run the turn a kept wake asks for, before running it',
-    // The lease of that turn, or its dispatch on the run queue.
-    storeTrigger: ['tryLockRun'],
+    // The lease of that turn (on a store that reads the run with it too), or its dispatch on the
+    // run queue.
+    storeTrigger: ['tryLockRun', 'tryLockRunAndGet', 'tryLockRunAndGetWithEvents'],
     transportTrigger: ['dispatchRuns'],
-  },
-  {
-    when: 'right after writing its suspension, before looking at the kept wake',
-    // Releasing the lease, which comes before the look.
-    storeTrigger: ['releaseRunLock'],
-    transportTrigger: [] as string[],
   },
 ];
 

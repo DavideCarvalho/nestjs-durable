@@ -644,6 +644,44 @@ export interface StateStore {
   ): Promise<WorkflowRun | null>;
 
   /**
+   * {@link tryLockRunAndGet}, also resolving the ids of the buffered events named `eventName` (the
+   * first `eventLimit` in {@link listBufferedEvents} order, in any order), read in the same round
+   * trip and no
+   * earlier than the lease take began: `null` when the lease was not acquired or the run does not
+   * exist (and then nothing is listed). The engine reads the wakes kept for a run (see
+   * `wakeRequestToken`) as its turn takes the lease, instead of with one more statement once it
+   * holds it.
+   *
+   * Optional: without it the engine makes the {@link tryLockRunAndGet} and the
+   * {@link listBufferedEvents} calls.
+   */
+  tryLockRunAndGetWithEvents?(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+
+  /**
+   * In one round trip: the ids of the buffered events named `eventName` (the first `eventLimit` in
+   * {@link listBufferedEvents} order, in any order), and which of `seqs` of run `runId`
+   * have a checkpoint `completed` or `failed` (in any order). The engine's two looks after a turn
+   * let go of a suspended run's lease (the wakes kept for the run, and the steps it waits on that
+   * settled meanwhile) are this one read.
+   *
+   * Optional: without it the engine makes a {@link listBufferedEvents} and a
+   * {@link countCheckpoints} (or {@link getCheckpoint}) per seq.
+   */
+  listEventIdsAndSettledSeqs?(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }>;
+
+  /**
    * Release a run's recovery lease so another instance can pick it up (e.g. once it suspends).
    *
    * `owner`, when given, makes the release owner-scoped: clear the lease ONLY if `owner` still holds

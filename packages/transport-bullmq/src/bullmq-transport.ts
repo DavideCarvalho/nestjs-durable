@@ -198,6 +198,16 @@ async function withTimeout(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /**
+ * Normalise the `stepStartGraceMs` option: `undefined` or `NaN` → the default (1s), a negative value
+ * → `0` (announce before the handler), and at most the largest delay a timer takes (Node fires a
+ * longer one after 1ms).
+ */
+function normalizeStepStartGrace(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) return 1_000;
+  return Math.min(Math.max(0, value), MAX_TIMER_DELAY_MS);
+}
+
+/**
  * Normalise the `pingIntervalMs` option: `undefined` → the default interval, `0`/`false` → disabled
  * (the watchdog never starts), a positive finite number up to the timer limit → itself (verbatim,
  * including a caller's smaller interval for short-lived tests). Anything else (negative, NaN,
@@ -330,6 +340,12 @@ interface GroupedSnapshot {
 /** The most distinct descriptor values kept parsed before the cache starts over. */
 const PARSED_DESCRIPTORS_MAX = 256;
 
+/** Whether a task job was taken by a worker before this pickup (stalled back, or handed back). */
+function wasTakenBefore(job: Pick<Job, 'attemptsStarted' | 'stalledCounter'> | undefined): boolean {
+  if (!job) return false;
+  return (job.stalledCounter ?? 0) > 0 || (job.attemptsStarted ?? 1) > 1;
+}
+
 /** A registry heartbeat entry as a {@link WorkerHeartbeat} of `group`. */
 function toWorkerHeartbeat(entry: RegistryEntry, group: string): WorkerHeartbeat {
   const parsed = parseHeartbeatValue(entry.raw);
@@ -431,6 +447,16 @@ export interface BullMQTransportOptions {
   namespace?: string;
   /** Stable id for this worker process in heartbeats. Defaults to `ts-<hostname>-<pid>`. */
   instanceId?: string;
+  /**
+   * How long (ms) a step's handler runs before this worker announces the attempt's start to the
+   * engine (a `step-starts` job the engine records on the step: its `startedAt` while it runs and a
+   * `step.attempt.started` event). A step that settles sooner sends no start at all — its result
+   * carries the same start time — which saves a queue job and an engine write per step. A job
+   * taken before (stalled back by a worker that died, or handed back) announces at once, so an
+   * interrupted attempt is still counted; an attempt whose worker dies within this window is not.
+   * `0` announces every attempt before its handler runs (the behavior before 1.3). Default `1000`.
+   */
+  stepStartGraceMs?: number;
   /**
    * How many tasks this instance runs concurrently from its group's queue (the BullMQ Worker
    * concurrency). Defaults to 1 (one task at a time). Raise it so a fanned-out batch (e.g. the N
@@ -678,6 +704,7 @@ export class BullMQTransport implements Transport, ControlPlane {
   // Worker liveness (distinct from the long-step `heartbeat()` pub/sub above): a TTL'd key refreshed
   // on a timer while this instance is acting as a worker, + a client for reading peers' keys.
   private readonly instanceId: string;
+  private readonly stepStartGraceMs: number;
   private readonly concurrency: ConcurrencyOption | undefined;
   // The shared concurrency controller, created when this instance becomes a worker (`handle()`), or
   // lazily in fixed mode for the heartbeat status if a beat fires without one. Tracks inFlight + a
@@ -749,6 +776,7 @@ export class BullMQTransport implements Transport, ControlPlane {
     this.prefix = options.prefix ?? 'durable';
     this.#namespace = options.namespace;
     this.instanceId = options.instanceId ?? `ts-${hostname()}-${process.pid}`;
+    this.stepStartGraceMs = normalizeStepStartGrace(options.stepStartGraceMs);
     this.concurrency = options.concurrency;
     this.pingIntervalMs = normalizePingInterval(options.pingIntervalMs);
     this.closeTimeoutMs = options.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS;
@@ -1227,9 +1255,13 @@ export class BullMQTransport implements Transport, ControlPlane {
       return;
     }
     this.servedTokens.add(routingToken);
-    const worker = this.makeWorker(this.tasksName(routingToken), (job) => this.runTask(job.data), {
-      concurrency: controller.initialLimit,
-    });
+    const worker = this.makeWorker(
+      this.tasksName(routingToken),
+      (job) => this.runTask(job.data, job),
+      {
+        concurrency: controller.initialLimit,
+      },
+    );
     // Terminal-failure bridge. A task job reaching a TERMINAL `failed` state is ALWAYS an
     // INFRASTRUCTURE failure, never a handler business error: `runStepHandler` catches every handler
     // throw and `runTask` publishes a failed StepResult for it (so the job SUCCEEDS). `failed` fires
@@ -1331,7 +1363,7 @@ export class BullMQTransport implements Transport, ControlPlane {
    */
   private async runGroupedJob(job: Job, lock: string | undefined): Promise<void> {
     const group = (job.data as { group?: unknown } | null | undefined)?.group;
-    if (typeof group !== 'string') return this.runTask(job.data);
+    if (typeof group !== 'string') return this.runTask(job.data, job);
     if (!this.servesTask(job.data)) {
       this.reportForeign(group);
       return this.handBack(job, lock, FOREIGN_HANDBACK_MS);
@@ -1360,7 +1392,7 @@ export class BullMQTransport implements Transport, ControlPlane {
     if (job.id !== undefined) this.overflowBounces.delete(job.id);
     const startedAt = performance.now();
     try {
-      await this.runTask(job.data);
+      await this.runTask(job.data, job);
     } finally {
       limiter.release(group, performance.now() - startedAt);
     }
@@ -1858,7 +1890,10 @@ export class BullMQTransport implements Transport, ControlPlane {
     return this.resultBatchConsumersRead;
   }
 
-  private async runTask(task: RemoteTask): Promise<void> {
+  private async runTask(
+    task: RemoteTask,
+    job?: Pick<Job, 'attemptsStarted' | 'stalledCounter'>,
+  ): Promise<void> {
     // Track the task in the controller (inFlight + duration/ok window) so the heartbeat status and the
     // adaptive loop see it. A handler that throws (failed result) still counts as a settled completion.
     const controller = this.controller();
@@ -1870,8 +1905,13 @@ export class BullMQTransport implements Transport, ControlPlane {
       // died (BullMQ redelivers a stalled job) shows both attempts and where each ran.
       const result = await this.withStepTimeout(
         task,
-        runStepHandler(task, this.handlers.get(task.name), (start) =>
-          this.publishStepStart({ ...start, worker: this.instanceId }),
+        runStepHandler(
+          task,
+          this.handlers.get(task.name),
+          (start) => this.publishStepStart({ ...start, worker: this.instanceId }),
+          // A job taken before (its worker died, or it was handed back) announces at once, so the
+          // engine counts the attempt that was interrupted; a first pickup only if it runs long.
+          { announceAfterMs: wasTakenBefore(job) ? 0 : this.stepStartGraceMs },
         ),
       );
       ok = result.status === 'completed';

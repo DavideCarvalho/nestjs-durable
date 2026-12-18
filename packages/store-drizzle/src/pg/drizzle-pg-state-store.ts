@@ -198,6 +198,24 @@ export class DrizzlePgStateStore implements StateStore {
   private readonly t: StoreTables;
   /** The hot path's constant statements for those tables. */
   private readonly s: HotStatements;
+  /**
+   * The round trips that fold the engine's wake-request reads into another statement, bound on the
+   * hot path (node-postgres) only: another driver gets the engine's separate calls.
+   */
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
 
   constructor(
     private readonly db: DrizzlePgDatabase,
@@ -215,6 +233,37 @@ export class DrizzlePgStateStore implements StateStore {
         : ns === DEFAULT_NAMESPACE || ns === ''
           ? { text: ' AND "namespace" IN ($2, $3)', values: [DEFAULT_NAMESPACE, ''] }
           : { text: ' AND "namespace" = $2', values: [ns] };
+    const hot = this.hot;
+    if (hot) {
+      const scope = this.hotScope;
+      // `$1`–`$4` the lease, then the scope's parameters, then the event name and limit.
+      const at = 5 + scope.values.length;
+      const lockWithEvents = `${this.s.LOCK_RUN}${scope.text.replace(/\$(\d+)/g, (_, n) => `$${Number(n) + 3}`)} RETURNING ${RUNS.list}, ${this.s.eventIdsArray(at, at + 1)} AS "__event_ids"`;
+      this.tryLockRunAndGetWithEvents = async (runId, owner, until, now, eventName, limit) => {
+        const [row] = await hot.query(lockWithEvents, [
+          runId,
+          owner,
+          lockTime(until),
+          lockTime(now),
+          ...scope.values,
+          eventName,
+          limit,
+        ]);
+        if (!row) return null;
+        return {
+          run: fromRunRow(RUNS.decode(row)),
+          eventIds: (row.__event_ids as string[] | null) ?? [],
+        };
+      };
+      const look = this.s.EVENT_IDS_AND_SETTLED_SEQS;
+      this.listEventIdsAndSettledSeqs = async (eventName, limit, runId, seqs) => {
+        const [row] = await hot.query(look, [eventName, limit, runId, seqs]);
+        return {
+          eventIds: (row?.event_ids as string[] | null) ?? [],
+          settledSeqs: ((row?.settled as unknown[] | null) ?? []).map(Number),
+        };
+      };
+    }
   }
 
   /**
@@ -1742,6 +1791,10 @@ function buildHotStatements(schema: string | undefined) {
   const HAS_CHECKPOINTS = `SELECT "seq" ${CHECKPOINT_RANGE} ORDER BY "seq" DESC LIMIT 1`;
   const COUNT_CHECKPOINTS = `SELECT count(*)::integer AS "n" ${CHECKPOINT_RANGE}`;
   const LIST_BUFFERED_EVENTS = `SELECT ${EVENTS.list} FROM ${T_EVENTS} WHERE "name" = $1 ORDER BY "published_at", "id" LIMIT $2`;
+  /** The ids LIST_BUFFERED_EVENTS lists, as an array: name `$name`, limit `$limit`. */
+  const eventIdsArray = (name: number, limit: number) =>
+    `ARRAY(SELECT "id" FROM ${T_EVENTS} WHERE "name" = $${name} ORDER BY "published_at", "id" LIMIT $${limit})`;
+  const EVENT_IDS_AND_SETTLED_SEQS = `SELECT ${eventIdsArray(1, 2)} AS "event_ids", ARRAY(SELECT "seq" FROM ${T_CPS} WHERE "run_id" = $3 AND "seq" = ANY($4::integer[]) AND "status" IN ('completed', 'failed')) AS "settled"`;
   const REMOVE_BUFFERED_EVENT = `DELETE FROM ${T_EVENTS} WHERE "id" = $1 RETURNING "id"`;
   // MATERIALIZED for the same reason as the run claim: a rescanned subquery could delete more than one.
   const TAKE_BUFFERED_SIGNAL = `WITH taken AS MATERIALIZED (SELECT "id" FROM ${T_SIGNALS} WHERE "token" = $1 ORDER BY "id" LIMIT 1 FOR UPDATE SKIP LOCKED) DELETE FROM ${T_SIGNALS} WHERE "id" IN (SELECT "id" FROM taken) RETURNING "payload"`;
@@ -1779,6 +1832,8 @@ function buildHotStatements(schema: string | undefined) {
     HAS_CHECKPOINTS,
     COUNT_CHECKPOINTS,
     LIST_BUFFERED_EVENTS,
+    eventIdsArray,
+    EVENT_IDS_AND_SETTLED_SEQS,
     REMOVE_BUFFERED_EVENT,
     TAKE_BUFFERED_SIGNAL,
     settleResultsText,

@@ -148,6 +148,22 @@ export class CodecStateStore implements StateStore {
     leaseUntilMs: number,
     nowMs: number,
   ) => Promise<WorkflowRun | null>;
+  /** Decodes the run read; event ids carry no payload. Bound only when the inner store has it. */
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  /** Forwarded verbatim: ids and seqs carry no payload. Bound only when the inner store has it. */
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
   /** Encodes each checkpoint written. Bound only when the inner store has it. */
   readonly saveCheckpoints?: (checkpoints: StepCheckpoint[]) => Promise<void>;
   /** Decodes each checkpoint read like {@link listCheckpoints}. Bound only when the inner store has
@@ -305,6 +321,18 @@ export class CodecStateStore implements StateStore {
     if (lockAndGet)
       this.tryLockRunAndGet = async (runId, owner, leaseUntilMs, nowMs) =>
         this.decRun(await lockAndGet.call(inner, runId, owner, leaseUntilMs, nowMs));
+    const lockWithEvents = inner.tryLockRunAndGetWithEvents;
+    if (lockWithEvents)
+      this.tryLockRunAndGetWithEvents = async (runId, owner, until, now, eventName, limit) => {
+        const leased = await lockWithEvents.call(inner, runId, owner, until, now, eventName, limit);
+        return leased
+          ? { run: this.decRun(leased.run) as WorkflowRun, eventIds: leased.eventIds }
+          : null;
+      };
+    const look = inner.listEventIdsAndSettledSeqs;
+    if (look)
+      this.listEventIdsAndSettledSeqs = (eventName, limit, runId, seqs) =>
+        look.call(inner, eventName, limit, runId, seqs);
     const saveMany = inner.saveCheckpoints;
     if (saveMany)
       this.saveCheckpoints = (cps) =>
