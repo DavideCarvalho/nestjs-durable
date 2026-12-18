@@ -96,6 +96,8 @@ describe('fresh local steps read no checkpoint', () => {
     engine.register('nd', '1', async (ctx) => ctx.localStep('mine', async () => 1));
     const result = await engine.resume('r3');
     expect(result.status).toBe('failed');
-    expect(result.error?.message).toContain(new NonDeterminismError('r3', 0, 'mine', 'other').message);
+    expect(result.error?.message).toContain(
+      new NonDeterminismError('r3', 0, 'mine', 'other').message,
+    );
   });
 });
