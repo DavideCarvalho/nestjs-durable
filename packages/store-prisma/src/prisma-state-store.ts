@@ -265,7 +265,21 @@ function namespaceWhere(namespace?: string): { namespace?: string } {
  */
 export class PrismaStateStore implements StateStore {
   // The round-trip-saving optional methods, bound on Postgres and MySQL (see `PrismaRoundTrips`);
-  // absent on SQLite, where the engine's read-then-write calls are used.
+  // on SQLite only the lease reads and the wake looks (see `PrismaSqliteRoundTrips`).
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
   readonly settleResultsIfPending?: (
     results: StepResultSettlement[],
   ) => Promise<(StepCheckpoint | null)[]>;
@@ -307,6 +321,18 @@ export class PrismaStateStore implements StateStore {
       );
     }
     const raw = typeof (db as unknown as RawPrismaClient).$queryRawUnsafe === 'function';
+    if (raw && provider === 'sqlite') {
+      // SQLite: the lease reads and the wake looks in one statement each (raw SQL, RETURNING); the
+      // settles and claims keep Prisma's own calls.
+      const lite = new PrismaSqliteRoundTrips(db);
+      this.tryLockRunAndGet = (runId, owner, until, now) =>
+        lite.tryLockRunAndGet(runId, owner, until, now);
+      this.tryLockRunAndGetWithEvents = (runId, owner, until, now, eventName, limit) =>
+        lite.tryLockRunAndGetWithEvents(runId, owner, until, now, eventName, limit);
+      this.listEventIdsAndSettledSeqs = (eventName, limit, runId, seqs) =>
+        lite.listEventIdsAndSettledSeqs(eventName, limit, runId, seqs);
+      return;
+    }
     const dialect =
       raw && provider === 'postgresql'
         ? 'postgres'
@@ -315,6 +341,10 @@ export class PrismaStateStore implements StateStore {
           : undefined;
     if (!dialect) return;
     const fast = new PrismaRoundTrips(db, dialect, this, this.schema);
+    this.tryLockRunAndGetWithEvents = (runId, owner, until, now, eventName, limit) =>
+      fast.tryLockRunAndGetWithEvents(runId, owner, until, now, eventName, limit);
+    this.listEventIdsAndSettledSeqs = (eventName, limit, runId, seqs) =>
+      fast.listEventIdsAndSettledSeqs(eventName, limit, runId, seqs);
     this.fast = fast;
     this.insertCheckpointIfAbsent = (cp) => fast.insertCheckpointIfAbsent(cp);
     this.settleResultsIfPending = (results) => fast.settleResultsIfPending(results);
@@ -1969,6 +1999,96 @@ function fromRawRow<T>(raw: Record<string, unknown>): T {
 /** How a raw statement binds a column's value (see `PrismaRoundTrips.param`). */
 type ColumnKind = 'text' | 'int' | 'bigint' | 'json' | 'date';
 
+/** An aggregate read back: a Postgres array, or a JSON array (text, or parsed by the driver). */
+function aggregated(value: unknown): unknown[] {
+  const parsed = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+/**
+ * The SQLite raw statements: the lease take that reads the run (and the wakes kept for it) back with
+ * `RETURNING`, and the post-turn look. Timestamps are bound in the text form Prisma stores on SQLite
+ * (`2026-01-02T03:04:05.678+00:00`), so a raw comparison orders them as the stored ones.
+ */
+class PrismaSqliteRoundTrips {
+  constructor(private readonly db: DurablePrismaClient) {}
+
+  private get raw(): RawPrismaClient {
+    return this.db as unknown as RawPrismaClient;
+  }
+
+  private at(ms: number): string {
+    return new Date(ms).toISOString().replace('Z', '+00:00');
+  }
+
+  private static readonly LOCK =
+    `UPDATE "durable_workflow_runs" SET locked_by = ?, locked_until = ? WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)`;
+
+  private static eventIdsJson(): string {
+    return `(SELECT json_group_array(id) FROM (SELECT id FROM "durable_buffered_events" WHERE name = ? ORDER BY published_at, id LIMIT ?) AS picked)`;
+  }
+
+  async tryLockRunAndGet(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+  ): Promise<WorkflowRun | null> {
+    const [row] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+      `${PrismaSqliteRoundTrips.LOCK} RETURNING *`,
+      owner,
+      this.at(leaseUntilMs),
+      runId,
+      this.at(nowMs),
+    );
+    return row ? fromRunRow(fromRawRow<RunRow>(row)) : null;
+  }
+
+  async tryLockRunAndGetWithEvents(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    const [raw] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+      `${PrismaSqliteRoundTrips.LOCK} RETURNING *, ${PrismaSqliteRoundTrips.eventIdsJson()} AS __event_ids`,
+      owner,
+      this.at(leaseUntilMs),
+      runId,
+      this.at(nowMs),
+      eventName,
+      eventLimit,
+    );
+    if (!raw) return null;
+    const { __event_ids: ids, ...row } = raw;
+    return { run: fromRunRow(fromRawRow<RunRow>(row)), eventIds: aggregated(ids).map(String) };
+  }
+
+  async listEventIdsAndSettledSeqs(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    const settled =
+      seqs.length === 0
+        ? `'[]'`
+        : `(SELECT json_group_array(seq) FROM "durable_step_checkpoints" WHERE run_id = ? AND seq IN (${seqs.map(() => '?').join(', ')}) AND status IN ('completed', 'failed'))`;
+    const [raw] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+      `SELECT ${PrismaSqliteRoundTrips.eventIdsJson()} AS event_ids, ${settled} AS settled`,
+      eventName,
+      eventLimit,
+      ...(seqs.length > 0 ? [runId, ...seqs] : []),
+    );
+    return {
+      eventIds: aggregated(raw?.event_ids).map(String),
+      settledSeqs: aggregated(raw?.settled).map(Number),
+    };
+  }
+}
+
 /** The checkpoint columns a settle reads back: every one but `input`. */
 /**
  * A settled step's `events` (see `mergeSettledEvents` in core): the stored ones followed by the
@@ -2025,6 +2145,85 @@ class PrismaRoundTrips {
     );
     const [row] = rows;
     return row ? fromRunRow(fromRawRow<RunRow>(row)) : null;
+  }
+
+  /**
+   * The ids `listBufferedEvents(name, limit)` lists, as a scalar subquery aggregating them (a
+   * Postgres array, a MySQL JSON array), from the placeholders given.
+   */
+  private eventIdsAgg(name: string, limit: string): string {
+    const picked = `SELECT id FROM ${this.t(this.q('durable_buffered_events'))} WHERE name = ${name} ORDER BY published_at, id LIMIT ${limit}`;
+    return this.pg
+      ? `ARRAY(${picked})`
+      : `(SELECT JSON_ARRAYAGG(picked.id) FROM (${picked}) AS picked)`;
+  }
+
+  async tryLockRunAndGetWithEvents(
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ): Promise<{ run: WorkflowRun; eventIds: string[] } | null> {
+    let raw: Record<string, unknown> | undefined;
+    if (this.pg) {
+      [raw] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+        `UPDATE ${this.t('"durable_workflow_runs"')} SET locked_by = $1, locked_until = ($2::timestamptz AT TIME ZONE 'UTC') WHERE id = $3 AND (locked_until IS NULL OR locked_until <= ($4::timestamptz AT TIME ZONE 'UTC')) RETURNING *, ${this.eventIdsAgg('$5', '$6')} AS __event_ids`,
+        owner,
+        new Date(leaseUntilMs).toISOString(),
+        runId,
+        new Date(nowMs).toISOString(),
+        eventName,
+        eventLimit,
+      );
+    } else {
+      // MySQL: no RETURNING, so the lock and then the read, which takes the ids along.
+      const at = (ms: number) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '');
+      const locked = await this.raw.$executeRawUnsafe(
+        `UPDATE ${this.t('durable_workflow_runs')} SET locked_by = ?, locked_until = ? WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)`,
+        owner,
+        at(leaseUntilMs),
+        runId,
+        at(nowMs),
+      );
+      if (locked !== 1) return null;
+      [raw] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+        `SELECT r.*, ${this.eventIdsAgg('?', '?')} AS __event_ids FROM ${this.t('durable_workflow_runs')} r WHERE r.id = ?`,
+        eventName,
+        eventLimit,
+        runId,
+      );
+    }
+    if (!raw) return null;
+    const { __event_ids: ids, ...row } = raw;
+    return { run: fromRunRow(fromRawRow<RunRow>(row)), eventIds: aggregated(ids).map(String) };
+  }
+
+  async listEventIdsAndSettledSeqs(
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ): Promise<{ eventIds: string[]; settledSeqs: number[] }> {
+    const p = (n: number) => (this.pg ? `$${n}` : '?');
+    let settled = this.pg ? `'{}'::integer[]` : `'[]'`;
+    if (seqs.length > 0) {
+      const picked = `SELECT seq FROM ${this.t(this.q('durable_step_checkpoints'))} WHERE run_id = ${p(3)} AND seq IN (${seqs.map((_, i) => (this.pg ? `$${4 + i}::integer` : '?')).join(', ')}) AND status IN ('completed', 'failed')`;
+      settled = this.pg
+        ? `ARRAY(${picked})`
+        : `(SELECT JSON_ARRAYAGG(picked.seq) FROM (${picked}) AS picked)`;
+    }
+    const [raw] = await this.raw.$queryRawUnsafe<Record<string, unknown>[]>(
+      `SELECT ${this.eventIdsAgg(p(1), p(2))} AS event_ids, ${settled} AS settled`,
+      eventName,
+      eventLimit,
+      ...(seqs.length > 0 ? [runId, ...seqs] : []),
+    );
+    return {
+      eventIds: aggregated(raw?.event_ids).map(String),
+      settledSeqs: aggregated(raw?.settled).map(Number),
+    };
   }
 
   /** A parameter placeholder for `kind` at position `n` (1-based), in this dialect. */
