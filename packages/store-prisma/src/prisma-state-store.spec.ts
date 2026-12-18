@@ -142,6 +142,26 @@ const checkpoint = (over: Partial<StepCheckpoint> = {}): StepCheckpoint => ({
 });
 
 describe('PrismaStateStore', () => {
+  it('reads JSON scalars back through the SQLite raw statements', async (ctx) => {
+    // Prisma's raw path cannot return a JSON column holding a scalar; the SQLite statements read
+    // those columns as text and parse them.
+    if (!available) ctx.skip();
+    await store.createRun(run({ input: 5, tags: ['t'] }));
+    expect((await store.getRun('r1'))?.input).toBe(5);
+    const leased = await store.tryLockRunAndGetWithEvents?.('r1', 'a', 2_000, 1_000, 'none', 5);
+    expect(leased?.run.input).toBe(5);
+    expect(leased?.run.tags).toEqual(['t']);
+    await store.saveCheckpoint(
+      checkpoint({ kind: 'remote', status: 'pending', input: 'x', output: undefined }),
+    );
+    const [settled] = (await store.settleResultsIfPending?.([
+      { runId: 'r1', seq: 0, status: 'completed', output: 2, finishedAt: new Date() },
+    ])) ?? [null];
+    expect(settled?.output).toBe(2);
+    expect((await store.listCheckpointsForReplay?.('r1'))?.[0]?.output).toBe(2);
+    expect((await store.getCheckpoint('r1', 0))?.output).toBe(2);
+  });
+
   it('persists a run with JSON input and reads it back', async (ctx) => {
     if (!available) ctx.skip();
     await store.createRun(run());
