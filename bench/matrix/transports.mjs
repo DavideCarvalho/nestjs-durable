@@ -39,7 +39,8 @@ const connection = {
 const here = fileURLToPath(new URL('../../', import.meta.url));
 const reqFrom = (pkg) => createRequire(`${ROOT}packages/${pkg}/package.json`);
 const helperReq = (pkg) => createRequire(`${here}packages/${pkg}/package.json`);
-const NAMES = [1, 2, 3, 4, 5].map((i) => `bench.s${i}`);
+// No `.` in a step name: the SQS transport names its task queues after them.
+const NAMES = [1, 2, 3, 4, 5].map((i) => `bench_s${i}`);
 const ref = (name) => Object.assign(() => {}, { [Symbol.for('durable.step.name')]: name });
 
 // --- SQL counted on the server, per DB user: the engine connects as the admin user, the db
@@ -141,6 +142,7 @@ async function makeTransport(kind, role, opts = {}) {
     const { SqsTransport } = await import(`${ROOT}packages/transport-sqs/dist/index.js`);
     return new SqsTransport({
       prefix: process.env.BENCH_SQS_PREFIX ?? PREFIX,
+      autoCreate: true,
       ...(opts.group ? { group: opts.group } : {}),
       waitTimeSeconds: 1,
       clientConfig: {
@@ -188,7 +190,12 @@ async function dbExecutor(role) {
     const ds = new DataSource(
       DB === 'postgres'
         ? { type: 'postgres', url: url(pgUrl), extra: { max: POOL } }
-        : { type: 'mysql', url: url(mysqlUrl), extra: { connectionLimit: POOL } },
+        : {
+            type: 'mysql',
+            url: url(mysqlUrl),
+            // The bench's worker user on the local container: no TLS, so the key is fetched.
+            extra: { connectionLimit: POOL, allowPublicKeyRetrieval: true },
+          },
     );
     await ds.initialize();
     return { exec: typeOrmExecutor(ds), close: () => ds.destroy() };
@@ -278,7 +285,10 @@ if (role === '--worker') {
   });
   engine.subscribe((event) => {
     if (event.type === 'run.completed' || event.type === 'run.failed') {
-      if (event.type === 'run.failed') failed += 1;
+      if (event.type === 'run.failed') {
+        failed += 1;
+        if (failed <= 2) console.error(`run ${event.runId} failed:`, event.error?.stack);
+      }
       ends.set(event.runId, performance.now());
       if (ends.size === WF) onAll();
     }

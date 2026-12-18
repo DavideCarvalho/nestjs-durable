@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 
 const [file, a, b, only] = process.argv.slice(2);
 const wanted = only ? only.split(',') : undefined;
-const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const rows = readFileSync(file, 'utf8')
+  .trim()
+  .split('\n')
+  .map((l) => JSON.parse(l));
 const groups = new Map();
 for (const r of rows) {
   const key = `${r.target} ${r.scenario}`;
