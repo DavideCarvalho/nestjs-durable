@@ -45,8 +45,8 @@ change, no public API break, no persisted-format change, no migration, no new in
 ## End to end, origin/main → branch
 
 Scenario benches: 300 runs each; the main target of each dialect ran every scenario for 5
-interleaved rounds, the other stores `dispatched`, `signal` and `claim` for 3. `stepP50/99`
-is only measured for `dispatched`.
+interleaved rounds, MikroORM and Prisma on SQLite five scenarios for 5, the other stores
+`dispatched`, `signal` and `claim` for 3. `stepP50/99` is only measured for `dispatched`.
 
 ### Postgres
 
@@ -151,12 +151,16 @@ Throughput, statements and CPU:
 | typeorm/sqlite | dispatched | 3 | 181 [179–188] → 298 [269–308] (+65%) | 84.0 [84.0–84.0] → 38.0 [38.0–38.0] (-55%) | 16.8 [16.8–16.8] → 7.60 [7.60–7.60] (-55%) | 7.09 [7.06–7.26] → 4.42 [4.24–4.64] (-38%) |
 | typeorm/sqlite | signal | 3 | 499 [495–502] → 516 [463–545] (+3%) | 30.1 [30.1–30.1] → 25.1 [25.1–25.1] (-17%) | 30.1 [30.1–30.1] → 25.1 [25.1–25.1] (-17%) | 2.82 [2.82–2.86] → 2.72 [2.59–2.95] (-4%) |
 | typeorm/sqlite | claim | 3 | 541 [516–592] → 854 [813–906] (+58%) | 26.0 [26.0–26.0] → 18.0 [18.0–18.0] (-31%) | 5.20 [5.20–5.20] → 3.60 [3.60–3.60] (-31%) | 2.39 [2.21–2.55] → 1.68 [1.54–1.76] (-30%) |
-| mikro/sqlite | dispatched | 3 | 65.0 [62.5–66.8] → 135 [128–137] (+107%) | 84.0 [84.0–84.0] → 38.0 [38.0–38.0] (-55%) | 16.8 [16.8–16.8] → 7.60 [7.60–7.60] (-55%) | 19.0 [19.0–20.5] → 9.54 [9.52–9.98] (-50%) |
-| mikro/sqlite | signal | 3 | 174 [167–177] → 190 [189–200] (+9%) | 31.0 [31.0–31.0] → 26.0 [26.0–26.0] (-16%) | 31.0 [31.0–31.0] → 26.0 [26.0–26.0] (-16%) | 7.41 [7.37–7.64] → 6.74 [6.70–6.80] (-9%) |
-| mikro/sqlite | claim | 3 | 203 [189–207] → 237 [232–253] (+17%) | 26.0 [26.0–26.0] → 18.0 [18.0–18.0] (-31%) | 5.20 [5.20–5.20] → 3.60 [3.60–3.60] (-31%) | 6.15 [6.12–6.58] → 5.34 [5.06–5.49] (-13%) |
-| prisma/sqlite | dispatched | 3 | 82.4 [75.6–83.3] → 87.8 [82.5–89.6] (+7%) | 81.4 [81.4–81.4] → 55.4 [55.4–55.4] (-32%) | 16.3 [16.3–16.3] → 11.1 [11.1–11.1] (-32%) | 15.9 [15.8–17.1] → 15.3 [15.1–15.8] (-4%) |
-| prisma/sqlite | signal | 3 | 308 [275–323] → 333 [322–334] (+8%) | 25.1 [25.1–25.1] → 20.1 [20.1–20.1] (-20%) | 25.1 [25.1–25.1] → 20.1 [20.1–20.1] (-20%) | 5.23 [5.06–5.39] → 4.91 [4.79–4.94] (-6%) |
-| prisma/sqlite | claim | 3 | 146 [144–151] → 162 [157–166] (+11%) | 26.0 [26.0–26.0] → 20.0 [20.0–20.0] (-23%) | 5.20 [5.20–5.20] → 4.00 [4.00–4.00] (-23%) | 9.17 [8.73–9.24] → 8.29 [8.23–8.57] (-10%) |
+| mikro/sqlite | dispatched | 5 | 65.4 [62.4–68.1] → 328 [298–353] (+402%) | 84.0 [84.0–84.0] → 38.0 [38.0–38.0] (-55%) | 16.8 [16.8–16.8] → 7.60 [7.60–7.60] (-55%) | 18.9 [18.4–19.6] → 3.89 [3.68–4.27] (-79%) |
+| mikro/sqlite | local | 5 | 155 [123–157] → 639 [565–684] (+314%) | 29.0 [29.0–29.0] → 23.0 [23.0–23.0] (-21%) | 5.79 [5.79–5.79] → 4.60 [4.60–4.60] (-21%) | 8.10 [8.00–9.25] → 2.11 [1.86–2.21] (-74%) |
+| mikro/sqlite | signal | 5 | 171 [168–180] → 332 [286–348] (+94%) | 31.0 [31.0–31.0] → 26.0 [26.0–26.0] (-16%) | 31.0 [31.0–31.0] → 26.0 [26.0–26.0] (-16%) | 7.54 [7.42–7.77] → 3.72 [3.64–4.29] (-51%) |
+| mikro/sqlite | child | 5 | 56.1 [54.6–56.8] → 129 [126–131] (+129%) | 84.0 [84.0–84.0] → 71.0 [71.0–71.0] (-15%) | 42.0 [42.0–42.0] → 35.5 [35.5–35.5] (-15%) | 21.8 [21.7–22.5] → 9.70 [9.52–9.82] (-55%) |
+| mikro/sqlite | claim | 5 | 190 [184–213] → 813 [766–862] (+329%) | 26.0 [26.0–26.0] → 18.0 [18.0–18.0] (-31%) | 5.20 [5.20–5.20] → 3.60 [3.60–3.60] (-31%) | 6.60 [5.89–6.71] → 1.64 [1.53–1.80] (-75%) |
+| prisma/sqlite | dispatched | 5 | 78.9 [61.9–84.9] → 189 [183–229] (+140%) | 81.4 [81.4–81.4] → 36.2 [36.2–36.2] (-56%) | 16.3 [16.3–16.3] → 7.24 [7.24–7.24] (-56%) | 16.5 [15.7–18.2] → 6.40 [5.37–6.45] (-61%) |
+| prisma/sqlite | local | 5 | 192 [179–208] → 679 [594–739] (+253%) | 20.2 [20.2–20.2] → 19.1 [19.1–19.1] (-5%) | 4.05 [4.05–4.05] → 3.83 [3.83–3.83] (-5%) | 7.90 [7.71–8.49] → 1.97 [1.85–2.18] (-75%) |
+| prisma/sqlite | signal | 5 | 313 [299–327] → 433 [386–466] (+38%) | 25.1 [25.1–25.1] → 20.1 [20.1–20.1] (-20%) | 25.1 [25.1–25.1] → 20.1 [20.1–20.1] (-20%) | 5.03 [4.87–5.10] → 3.09 [3.00–3.36] (-39%) |
+| prisma/sqlite | child | 5 | 127 [116–130] → 249 [247–253] (+97%) | 60.3 [60.3–60.3] → 51.3 [51.3–51.3] (-15%) | 30.2 [30.2–30.2] → 25.6 [25.6–25.6] (-15%) | 11.7 [11.4–12.5] → 5.93 [5.80–6.14] (-49%) |
+| prisma/sqlite | claim | 5 | 146 [123–149] → 674 [585–773] (+361%) | 26.0 [26.0–26.0] → 16.0 [16.0–16.0] (-38%) | 5.20 [5.20–5.20] → 3.21 [3.21–3.21] (-38%) | 9.11 [8.98–10.2] → 2.58 [2.38–2.76] (-72%) |
 
 Latency, event loop and heap:
 
@@ -173,12 +177,16 @@ Latency, event loop and heap:
 | typeorm/sqlite | dispatched | 3 | 1395 [1340–1400] → 801 [777–881] (-43%) | 1453 [1390–1453] → 820 [791–899] (-44%) | 265 [254–269] → 163 [149–180] (-38%) | 322 [311–323] → 219 [190–224] (-32%) | 303 [273–308] → 217 [190–218] (-28%) | 77.4 [73.0–77.7] → 75.5 [74.6–76.4] (-2%) |
 | typeorm/sqlite | signal | 3 | 336 [332–340] → 324 [298–338] (-4%) | 351 [344–354] → 339 [326–381] (-3%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 41.3 [41.1–47.3] → 39.2 [37.3–51.7] (-5%) |
 | typeorm/sqlite | claim | 3 | 329 [288–367] → 256 [232–276] (-22%) | 552 [505–578] → 346 [326–364] (-37%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 25.0 [24.5–40.5] → 52.0 [43.1–52.0] (+108%) |
-| mikro/sqlite | dispatched | 3 | 3865 [3722–3966] → 1682 [1631–1723] (-56%) | 3937 [3791–4125] → 1741 [1714–1797] (-56%) | 742 [711–757] → 282 [280–315] (-62%) | 850 [815–875] → 489 [485–547] (-43%) | 845 [809–851] → 477 [463–548] (-44%) | 111 [99.6–112] → 96.2 [96.1–96.7] (-14%) |
-| mikro/sqlite | signal | 3 | 921 [881–922] → 831 [824–862] (-10%) | 1112 [1064–1128] → 987 [952–1001] (-11%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 70.9 [57.8–71.2] → 62.3 [61.4–69.9] (-12%) |
-| mikro/sqlite | claim | 3 | 839 [797–900] → 871 [825–892] (+4%) | 1468 [1439–1580] → 1265 [1183–1284] (-14%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 45.6 [45.6–46.4] → 74.6 [57.5–97.0] (+64%) |
-| prisma/sqlite | dispatched | 3 | 3035 [2995–3281] → 2850 [2723–2988] (-6%) | 3081 [3050–3364] → 2881 [2782–3040] (-6%) | 535 [530–617] → 511 [481–533] (-5%) | 900 [857–925] → 778 [770–841] (-14%) | 883 [856–899] → 778 [763–834] (-12%) | 132 [131–132] → 126 [124–127] (-4%) |
-| prisma/sqlite | signal | 3 | 496 [468–560] → 453 [450–464] (-9%) | 540 [517–607] → 513 [492–530] (-5%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 62.8 [62.6–64.7] → 45.0 [44.5–65.3] (-28%) |
-| prisma/sqlite | claim | 3 | 1088 [1053–1112] → 977 [958–1034] (-10%) | 2048 [1975–2076] → 1839 [1798–1902] (-10%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 97.5 [89.9–97.8] → 78.7 [78.0–85.7] (-19%) |
+| mikro/sqlite | dispatched | 5 | 3792 [3663–3998] → 707 [664–763] (-81%) | 3909 [3725–4098] → 796 [750–853] (-80%) | 729 [697–772] → 126 [119–143] (-83%) | 838 [794–875] → 271 [256–303] (-68%) | 849 [779–874] → 279 [263–309] (-67%) | 111 [111–112] → 68.8 [65.7–75.9] (-38%) |
+| mikro/sqlite | local | 5 | 755 [708–971] → 125 [118–130] (-83%) | 875 [846–1214] → 161 [131–206] (-82%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 93.6 [93.2–94.0] → 54.1 [40.3–59.8] (-42%) |
+| mikro/sqlite | signal | 5 | 940 [886–964] → 501 [453–571] (-47%) | 1065 [1006–1123] → 563 [545–661] (-47%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 71.0 [58.0–81.6] → 54.5 [51.6–54.7] (-23%) |
+| mikro/sqlite | child | 5 | 3711 [3640–3804] → 1581 [1558–1645] (-57%) | 4083 [4014–4193] → 1764 [1726–1834] (-57%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 110 [102–111] → 121 [121–122] (+10%) |
+| mikro/sqlite | claim | 5 | 900 [803–910] → 247 [229–251] (-73%) | 1575 [1401–1625] → 368 [347–390] (-77%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 45.3 [45.1–45.6] → 42.8 [41.4–60.1] (-6%) |
+| prisma/sqlite | dispatched | 5 | 3151 [2914–4138] → 1301 [1063–1313] (-59%) | 3184 [2972–4232] → 1395 [1158–1461] (-56%) | 562 [533–793] → 244 [205–250] (-57%) | 873 [770–1118] → 390 [327–450] (-55%) | 878 [753–1058] → 390 [326–449] (-56%) | 131 [129–131] → 91.4 [79.4–97.8] (-30%) |
+| prisma/sqlite | local | 5 | 545 [504–568] → 58.9 [54.6–68.8] (-89%) | 620 [537–657] → 91.1 [82.9–103] (-85%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 131 [109–132] → 45.4 [32.2–45.9] (-65%) |
+| prisma/sqlite | signal | 5 | 474 [465–532] → 347 [334–412] (-27%) | 527 [506–564] → 407 [380–462] (-23%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 62.9 [54.5–63.0] → 43.8 [37.7–63.9] (-30%) |
+| prisma/sqlite | child | 5 | 1563 [1501–1711] → 678 [662–710] (-57%) | 1722 [1677–1849] → 764 [760–811] (-56%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 136 [130–145] → 111 [101–113] (-18%) |
+| prisma/sqlite | claim | 5 | 1121 [1073–1291] → 312 [276–379] (-72%) | 2041 [2004–2427] → 437 [380–499] (-79%) | – | – | 0.00 [0.00–0.00] → 0.00 [0.00–0.00] | 96.3 [85.6–105] → 47.6 [42.0–49.6] (-51%) |
 
 ### Transports
 
@@ -207,7 +215,7 @@ engine's; `worker SQL/step` the db transport workers', counted on their own data
 
 - **Statements** are exact and repeat to the decimal run after run; they are the most reliable
   column. Per dispatched step the branch is at 7.6 statements on every store and dialect but MySQL
-  (9.6) and Prisma/SQLite (11.1), from 12.0 / 13.8 / 16.3–19.8: per step a lease take that reads the
+  (9.6) and Prisma/SQLite (7.2), from 12.0 on Postgres, 13.8 on MySQL and 16.3–19.8 on SQLite: per step a lease take that reads the
   run and the wakes kept for it, a settle that reads the row back, the next step's pending write, the
   suspend that lets go of the lease, and one look after it (wakes and settled steps together). That
   is the floor of the current protocol; the rest per workflow is its start and its finish.
@@ -246,6 +254,8 @@ noted). Statement counts are exact; wall-clock is the median of the rounds.
 | `perf(core): a run runPending leased for its turn is read, not leased again` | no second lease attempt for a run `runPending` already leased | prisma/sqlite claim 21 → 20 SQL/wf |
 | `fix(transport-db): a task insert or a settle rolled back as a deadlock is run again` | the task insert and the MySQL settle transaction go through the transport's existing deadlock retry | typeorm/mysql + db transport: 2 of 5 base rounds and 3 of 5 rounds before this commit failed runs with `Deadlock found`; 0 of 8 after |
 | `perf(store-drizzle): the constant-SQL hot path on better-sqlite3` | per-step statements as constant SQL on prepared statements kept per connection | drizzle/sqlite dispatched 179 → 610 wf/s, CPU 7.09 → 1.98 ms/wf, p50 1366 → 405 ms; local 366 → 1816 wf/s; claim 458 → 2210 wf/s (3 rounds) |
+| `perf(store-mikro-orm): a constant-SQL hot path on better-sqlite3` | the per-step statements and every raw round-trip statement on cached better-sqlite3 prepared statements, under Kysely's connection mutex | mikro/sqlite dispatched 127 → 312 wf/s, CPU 10.1 → 4.06 ms/wf, p50 1742 → 741 ms; local 181 → 709; claim 254 → 813 wf/s (3 rounds; statements unchanged) |
+| `perf(store-prisma): constant raw SQL and the round-trip methods on SQLite` | settle-and-read, insert-if-absent and batched claim on SQLite; the per-step reads/writes as constant raw SQL (no query compiler), run reads batched per tick | prisma/sqlite dispatched 87.6 → 189 wf/s, 55.4 → 36.2 SQL/wf, CPU 15.2 → 6.35 ms/wf; local 210 → 613; claim 166 → 617 wf/s (3 rounds) |
 
 ## Per-dialect status of each win
 
@@ -256,8 +266,8 @@ noted). Statement counts are exact; wall-clock is the median of the rounds.
 | Re-drive waits for a settle in flight | yes (engine) | yes | yes |
 | Lease + run + wake ids in one round trip | 1 statement (all four stores) | 2 statements where the engine made 3: no `RETURNING` (lock, then a read carrying the ids) | 1 statement (all four stores) |
 | Post-suspend look (wakes + settled steps) in one read | yes (all four stores) | yes | yes |
-| Settle-and-read, insert-if-absent, batched claim | already on pg | already on mysql (no `RETURNING`: the ones that save a statement) | **new**: drizzle, TypeORM (better-sqlite3), MikroORM. **Prisma: no** — its SQLite path stays on Prisma's own calls (a raw rewrite of the JSON/timestamp conversions Prisma does was not worth the risk) |
-| Constant SQL / prepared statements | drizzle on node-postgres (already) | **no**: none of the stores has a builder-free path on MySQL; TypeORM/MikroORM/Prisma build raw SQL already, drizzle has no MySQL store | **new**: drizzle on better-sqlite3. TypeORM's better-sqlite3 driver caches prepared statements itself; MikroORM and Prisma not done |
+| Settle-and-read, insert-if-absent, batched claim | already on pg | already on mysql (no `RETURNING`: the ones that save a statement) | **new**: all four stores (TypeORM on better-sqlite3) |
+| Constant SQL / prepared statements | drizzle on node-postgres (already) | **no**: none of the stores has a builder-free path on MySQL; TypeORM/MikroORM/Prisma build raw SQL already, drizzle has no MySQL store | **new**: drizzle and MikroORM on better-sqlite3 (cached prepared statements); Prisma as constant raw SQL through its adapter (its query compiler skipped; the adapter still prepares each statement, its connection is not reachable). TypeORM's better-sqlite3 driver caches prepared statements itself |
 | db-transport worker: fresh claim not re-checked | yes | yes | n/a (no SQLite db transport) |
 | db-transport worker: one-statement settle | yes (CTE) | **no**: no DML in CTEs; the settle stays a transaction (4 statements, retried on deadlock) | n/a |
 | Lazy step-start announcement | BullMQ transport only, any store | | |
@@ -279,8 +289,12 @@ SQS and event-emitter transports never did; the durable-worker runner does not e
   chosen freely, any instance may register a `waitForRun`). Left as is.
 - **`trackStepStart`** (a `running` checkpoint before each local step): two writes per local step
   by default. A documented, observable feature; not changed.
-- **MikroORM and Prisma on SQLite CPU**: their per-statement cost (ORM raw execution, Prisma's
-  adapter) is now the largest left on SQLite; a builder-free path like drizzle's is the next lever.
+- **Prisma's adapter preparing every statement** (~10% of Prisma/SQLite CPU): its better-sqlite3
+  connection is private to the adapter, and bypassing the adapter would also bypass its transaction
+  lock. Left; the query compiler, the larger cost, is skipped.
+- **A MikroORM store with a read scope** (`withScope`, NestJS `scopeReads`) keeps the ORM for its own
+  reads on SQLite (its `namespace` filter would have to be replicated in raw SQL); the round-trip
+  statements, which carry the scope predicate explicitly, still take the hot path.
 - **SQS task queue names**: the transport does not sanitize a step name with `.` into a queue name
   (SQS rejects it; the runs queue is sanitized). Pre-existing, not a performance matter; the bench
   uses `bench_s1`-style names.
@@ -323,6 +337,13 @@ SQS and event-emitter transports never did; the durable-worker runner does not e
   - drizzle on better-sqlite3: the per-step statements bypass drizzle's builder unless a drizzle
     logger is configured (then everything goes through the builder, as before, so the logger sees
     every statement). Up to 256 prepared statements are kept per connection.
+  - MikroORM on better-sqlite3: the per-step statements bypass the ORM unless MikroORM logs queries
+    (`debug: true` or `debug: ['query', …]`), and only for an unscoped store; they take Kysely's
+    connection mutex like the ORM's own statements, and decline inside a MikroORM transaction. Up to
+    256 prepared statements per connection.
+  - Prisma on SQLite: the per-step statements are raw SQL through the client (Prisma's `query` log
+    events show them as raw SQL), and run reads asked for in the same tick are read in one `IN (…)`
+    statement, as Prisma's own `findUnique` batches them.
 - **Minimum versions**: the new SQLite paths use `RETURNING` (SQLite 3.35+, which the drizzle SQLite
   store already used for its signal and schedule writes) and the JSON1 functions (built in since 3.38);
   every better-sqlite3 release in the supported range bundles a newer SQLite. The MySQL paths use
