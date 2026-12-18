@@ -987,6 +987,39 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
     });
 
     t(
+      "updateRunIf lets go of the run's lease when the patch clears it, and only when it applies",
+      async () => {
+        // The engine settles a turn (suspended, completed, failed) and lets go of its lease in that
+        // one write, by clearing `lockedBy`/`lockedUntil` in the patch.
+        expect(store.updateRunIf).toBeDefined();
+        if (!store.updateRunIf) return;
+        await store.createRun(run({ lockedBy: 'owner-1', lockedUntil: 9_000_000 }));
+        const release = { lockedBy: undefined, lockedUntil: undefined };
+        expect(await store.updateRunIf('r1', ['suspended'], { status: 'failed', ...release })).toBe(
+          false,
+        );
+        let current = await store.getRun('r1');
+        expect(current?.lockedBy).toBe('owner-1');
+        expect(current?.lockedUntil).toBe(9_000_000);
+        expect(
+          await store.updateRunIf('r1', ['running'], {
+            status: 'suspended',
+            wakeAt: 8_000,
+            updatedAt: new Date(at.getTime() + 1_000),
+            ...release,
+          }),
+        ).toBe(true);
+        current = await store.getRun('r1');
+        expect(current?.status).toBe('suspended');
+        expect(current?.wakeAt).toBe(8_000);
+        expect(current?.lockedBy).toBeUndefined();
+        expect(current?.lockedUntil).toBeUndefined();
+        // The lease is free: anyone takes it.
+        expect(await store.tryLockRun('r1', 'owner-2', 9_500_000, 1_000)).toBe(true);
+      },
+    );
+
+    t(
       'updateRunIf with an empty patch is a pure compare: never throws, writes nothing',
       async () => {
         expect(store.updateRunIf).toBeDefined();

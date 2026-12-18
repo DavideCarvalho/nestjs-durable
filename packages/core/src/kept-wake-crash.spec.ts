@@ -54,17 +54,18 @@ function dying(
   };
 }
 
-/** Where the instance holding the run's lease goes down. */
+/**
+ * Where the instance holding the run's lease goes down. A turn's suspension lets go of the lease in
+ * its own write, so the holder's first act after it is the look at the kept wakes: it keeps the run
+ * due, then takes the lease of the turn the wake asks for. Going down before that look leaves the
+ * same gap a holder going down between its suspension and a look made while still holding the lease
+ * left (one look and one timer write either way).
+ */
 const HOLDER_DIES = [
   {
     when: 'after deciding to run the turn a kept wake asks for, before running it',
     // The lease of that turn.
     trigger: 'tryLockRun',
-  },
-  {
-    when: 'right after writing its suspension, before looking at the kept wake',
-    // Releasing the lease, which comes before the look.
-    trigger: 'releaseRunLock',
   },
 ];
 

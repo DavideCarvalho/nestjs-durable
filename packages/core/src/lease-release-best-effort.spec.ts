@@ -16,6 +16,29 @@ describe('lease release is best-effort', () => {
   const poison = () =>
     new Error('current transaction is aborted, commands ignored until end of transaction block');
 
+  it("lets go of the lease in the failed run's own write, with no separate release", async () => {
+    const store = new InMemoryStateStore();
+    const engine = new WorkflowEngine({ store });
+    engine.register('poisoned', '1', async (ctx) => {
+      await ctx.waitForSignal('go');
+      await ctx.localStep('persist', async () => {
+        throw new Error('null value in column "value" violates not-null constraint');
+      });
+      return 'done';
+    });
+    expect((await startRun(engine, 'poisoned', {}, 'r1')).status).toBe('suspended');
+
+    const release = vi.spyOn(store, 'releaseRunLock').mockRejectedValue(poison());
+    const result = await engine.signal('go', null);
+
+    expect(result?.status).toBe('failed');
+    expect(result?.error?.message).toContain('not-null constraint');
+    expect(release).not.toHaveBeenCalled();
+    const run = await store.getRun('r1');
+    expect(run?.lockedBy).toBeUndefined();
+    expect(run?.lockedUntil).toBeUndefined();
+  });
+
   it('keeps the workflow error when releasing the lease throws', async () => {
     const store = new InMemoryStateStore();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -35,7 +58,6 @@ describe('lease release is best-effort', () => {
 
     expect(result?.status).toBe('failed');
     expect(result?.error?.message).toContain('not-null constraint');
-    expect(warn.mock.calls.flat().join(' ')).toMatch(/releasing the lease of run r1 failed/);
     warn.mockRestore();
   });
 
