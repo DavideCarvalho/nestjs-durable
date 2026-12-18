@@ -335,6 +335,50 @@ describe('DbTransport (real Postgres) [testcontainers]', () => {
     await dropTables(prefix);
   }, 30_000);
 
+  it('runs a freshly claimed task without re-checking the claim, and settles it in one statement', async (ctx) => {
+    const ds = liveDataSource(ctx);
+    const prefix = `durfresh${Date.now()}`;
+    const tasks = `"${prefix}_transport_tasks"`;
+    const results = `"${prefix}_transport_results"`;
+    const base = typeOrmExecutor(ds);
+    // The claim takes rows with FOR UPDATE SKIP LOCKED; a re-check of one held row, or a settle that
+    // reads it first, would take it with a plain FOR UPDATE.
+    let lockingReads = 0;
+    let settles = 0;
+    const counted: typeof base = {
+      ...base,
+      query: async (sql, params) => {
+        if (/FOR UPDATE(?! SKIP)/.test(sql)) lockingReads += 1;
+        if (/^\s*WITH/.test(sql) && sql.includes('_transport_results')) settles += 1;
+        return base.query(sql, params);
+      },
+      transaction: (fn) =>
+        base.transaction((tx) =>
+          fn({
+            query: async (sql, params) => {
+              if (/FOR UPDATE(?! SKIP)/.test(sql)) lockingReads += 1;
+              return tx.query(sql, params);
+            },
+          }),
+        ),
+    };
+    const worker = new DbTransport({ executor: counted, group: workerGroup, prefix, pollMs: 10 });
+    worker.handle(CHARGE_CARD_STEP_NAME, async () => 'ok');
+    for (let i = 0; i < 3; i += 1) await worker.dispatch(remoteTask(`s${i}`));
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const [{ n }] = await ds.query(`SELECT count(*)::int AS n FROM ${results}`);
+      if (n === 3) break;
+      await sleep(20);
+    }
+    await worker.close();
+    expect(await ds.query(`SELECT step_id FROM ${tasks}`)).toEqual([]);
+    expect((await ds.query(`SELECT step_id FROM ${results} ORDER BY step_id`)).length).toBe(3);
+    expect(settles).toBe(3);
+    expect(lockingReads).toBe(0);
+    await dropTables(prefix);
+  }, 30_000);
+
   it('a newer result for the same step replaces the one still waiting, never dropped', async (ctx) => {
     const ds = liveDataSource(ctx);
     const prefix = `durresult${Date.now()}`;

@@ -637,6 +637,8 @@ export class DbTransport implements Transport {
       await Promise.race(this.runningTasks);
       return 1;
     }
+    // Taken before the claim's own stamp: the claim is at least this fresh.
+    const claimedAt = this.now();
     const { rows, token } = await this.claim<TaskRow>(
       this.tasksTable,
       Math.min(free, this.batchSize),
@@ -647,7 +649,7 @@ export class DbTransport implements Transport {
     this.hold(this.tasksTable, token);
     let left = rows.length;
     for (const row of rows) {
-      const run = this.runTask(row, group, token).finally(() => {
+      const run = this.runTask(row, group, token, claimedAt).finally(() => {
         this.runningTasks.delete(run);
         left -= 1;
         if (left === 0) this.release(this.tasksTable, token);
@@ -663,9 +665,18 @@ export class DbTransport implements Transport {
    * conditional on the claim token, so an instance whose claim was taken over neither deletes the new
    * holder's row nor publishes a second result.
    */
-  private async runTask(row: TaskRow, group: string, token: string): Promise<void> {
+  private async runTask(
+    row: TaskRow,
+    group: string,
+    token: string,
+    claimedAt: number,
+  ): Promise<void> {
     try {
-      if (!(await this.stillHolds(row.step_id, token))) {
+      // A claim younger than half a lease is still this instance's: another one takes a row over
+      // only once its claim is a whole lease old, and the renewal timer re-stamps it every third of
+      // one. An older claim (the task waited for a slot) is re-checked, and re-stamped, first.
+      const fresh = this.now() - claimedAt < this.leaseMs / 2;
+      if (!fresh && !(await this.stillHolds(row.step_id, token))) {
         this.onError(
           new Error(
             `[DbTransport] lost the claim on task ${row.step_id} before running it — another instance took it over; not running it here`,
@@ -719,6 +730,16 @@ export class DbTransport implements Transport {
   /** Delete the task row and publish its result in ONE transaction, only while `token` holds it. */
   private async settleTask(stepId: string, token: string, result: StepResult): Promise<boolean> {
     const t = this.qt(this.tasksTable);
+    if (this.isPg) {
+      // One statement: the delete, conditional on the claim, feeds the insert of the result, so
+      // either both happen or neither does.
+      const [insert, values] = this.resultInsert(result, true);
+      const rows = await this.exec.query<{ step_id: string }>(
+        `WITH ${this.q('gone')} AS (DELETE FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)} RETURNING ${this.q('step_id')}) ${insert} RETURNING ${this.q('step_id')}`,
+        [stepId, token, ...values],
+      );
+      return rows.length > 0;
+    }
     return this.exec.transaction(async (tx) => {
       const held = await tx.query<{ step_id: string }>(
         `SELECT ${this.q('step_id')} FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)} FOR UPDATE`,
@@ -891,6 +912,16 @@ export class DbTransport implements Transport {
    * attempts, so keeping the old row would silently drop a retry's result.
    */
   private async insertResult(result: StepResult, tx: SqlTx = this.exec): Promise<void> {
+    const [sql, values] = this.resultInsert(result, false);
+    await tx.query(sql, values);
+  }
+
+  /**
+   * The upsert of `result` into the results table, and its values. `fromGone`: the values come
+   * from a `SELECT … FROM "gone"` (the settle's CTE, Postgres only), so the insert happens only when
+   * that CTE returned a row, and the placeholders start after the CTE's two.
+   */
+  private resultInsert(result: StepResult, fromGone: boolean): [string, unknown[]] {
     const t = this.qt(this.resultsTable);
     const cols = [
       'step_id',
@@ -902,29 +933,37 @@ export class DbTransport implements Transport {
       'started_at',
       'created_at',
     ];
+    // In a SELECT list a parameter has no column to take its type from: cast it.
+    const casts = ['text', 'text', 'integer', 'text', 'text', 'text', 'bigint', 'bigint'];
     const replace = ['run_id', 'seq', 'status', 'output', 'error', 'started_at', 'created_at'];
-    const values = `(${cols.map((c) => this.q(c)).join(', ')}) VALUES (${cols.map((_, i) => this.ph(i + 1)).join(', ')})`;
+    const names = `(${cols.map((c) => this.q(c)).join(', ')})`;
+    const source = fromGone
+      ? `SELECT ${cols.map((_, i) => `${this.ph(i + 3)}::${casts[i]}`).join(', ')} FROM ${this.q('gone')}`
+      : `VALUES (${cols.map((_, i) => this.ph(i + 1)).join(', ')})`;
     const sql = this.isPg
-      ? `INSERT INTO ${t} ${values} ON CONFLICT (${this.q('step_id')}) DO UPDATE SET ${[
+      ? `INSERT INTO ${t} ${names} ${source} ON CONFLICT (${this.q('step_id')}) DO UPDATE SET ${[
           ...replace.map((c) => `${this.q(c)} = EXCLUDED.${this.q(c)}`),
           `${this.q('claimed_by')} = NULL`,
           `${this.q('claimed_at')} = NULL`,
         ].join(', ')}`
-      : `INSERT INTO ${t} ${values} ON DUPLICATE KEY UPDATE ${[
+      : `INSERT INTO ${t} ${names} ${source} ON DUPLICATE KEY UPDATE ${[
           ...replace.map((c) => `${this.q(c)} = VALUES(${this.q(c)})`),
           `${this.q('claimed_by')} = NULL`,
           `${this.q('claimed_at')} = NULL`,
         ].join(', ')}`;
-    await tx.query(sql, [
-      result.stepId,
-      result.runId,
-      result.seq,
-      result.status,
-      result.output === undefined ? null : JSON.stringify(result.output),
-      result.error === undefined ? null : JSON.stringify(result.error),
-      result.startedAt ?? null,
-      this.now(),
-    ]);
+    return [
+      sql,
+      [
+        result.stepId,
+        result.runId,
+        result.seq,
+        result.status,
+        result.output === undefined ? null : JSON.stringify(result.output),
+        result.error === undefined ? null : JSON.stringify(result.error),
+        result.startedAt ?? null,
+        this.now(),
+      ],
+    ];
   }
 
   private sleep(ms: number): Promise<void> {
