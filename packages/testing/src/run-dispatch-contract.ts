@@ -231,8 +231,9 @@ const MID_TURN = [
 const HOLDER_DIES = [
   {
     when: 'after deciding to run the turn a kept wake asks for, before running it',
-    // The lease of that turn, or its dispatch on the run queue.
-    storeTrigger: ['tryLockRun'],
+    // The lease of that turn (on a store that reads the run with it too), or its dispatch on the
+    // run queue.
+    storeTrigger: ['tryLockRun', 'tryLockRunAndGet', 'tryLockRunAndGetWithEvents'],
     transportTrigger: ['dispatchRuns'],
   },
 ];

@@ -36,8 +36,14 @@ function dying(
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
-        // `tryLockRunAndGet` is the same lease take, on a store that reads the run with it.
-        if (armed && (prop === trigger || prop === `${trigger}AndGet`)) dead = true;
+        // `tryLockRunAndGet` (and its `WithEvents` form) is the same lease take, on a store that
+        // reads the run with it.
+        if (
+          armed &&
+          (prop === trigger || prop === `${trigger}AndGet` || prop === `${trigger}AndGetWithEvents`)
+        ) {
+          dead = true;
+        }
         return dead ? new Promise(() => {}) : value.apply(target, args);
       };
     },

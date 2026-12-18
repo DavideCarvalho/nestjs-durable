@@ -1527,6 +1527,18 @@ export class WorkflowEngine {
    */
   private readonly settlingHere = new Map<string, Promise<void>>();
   /**
+   * The ids of the wakes kept for a run, read with the lease its next turn took here
+   * ({@link StateStore.tryLockRunAndGetWithEvents}): that turn's {@link noteServedWakes} takes them
+   * instead of reading the store again.
+   */
+  private readonly wakesAtLease = new Map<string, string[]>();
+  /**
+   * The dispatched steps a turn that suspended here waits on, from the turn's end to the look it
+   * makes once it let go of the lease ({@link honorWakeRequests}), which re-checks them in the same
+   * read when the store can ({@link StateStore.listEventIdsAndSettledSeqs}).
+   */
+  private readonly awaitedAfterTurn = new Map<string, Set<number>>();
+  /**
    * The step fans (`ctx.all` over a `@Step`) a turn suspended on, by run, while that turn executes on
    * THIS instance — re-checked once its lease is released (see {@link redriveSettledStepFans}).
    */
@@ -4995,10 +5007,29 @@ export class WorkflowEngine {
       this.claimedRuns.delete(runId);
       return this.resumeLoadedRun(claimed, allowFailed);
     }
-    const lockAndGet = this.executionLeases.has(runId) ? undefined : this.store.tryLockRunAndGet;
+    const held = this.executionLeases.has(runId);
+    const lockAndGet = held ? undefined : this.store.tryLockRunAndGet;
+    const withEvents = held ? undefined : this.store.tryLockRunAndGetWithEvents;
     let locked = false;
     let run: WorkflowRun | null = null;
-    if (lockAndGet) {
+    if (withEvents) {
+      // The wakes kept for the run, read with the lease: the turn serves them (see noteServedWakes).
+      const nowMs = this.clock();
+      const leased = await withEvents.call(
+        this.store,
+        runId,
+        this.instanceId,
+        nowMs + this.leaseMs,
+        nowMs,
+        wakeRequestToken(runId),
+        WAKE_REQUEST_SCAN,
+      );
+      if (leased) {
+        run = leased.run;
+        this.wakesAtLease.set(runId, leased.eventIds);
+      }
+      locked = run !== null;
+    } else if (lockAndGet) {
       const nowMs = this.clock();
       run = await lockAndGet.call(this.store, runId, this.instanceId, nowMs + this.leaseMs, nowMs);
       locked = run !== null;
@@ -5012,7 +5043,10 @@ export class WorkflowEngine {
     } finally {
       // Still marked: the turn never started (a finished run, another namespace, a registration
       // that failed), so the lease taken above goes back.
-      if (this.lockedForTurn.delete(runId)) await this.releaseLeaseBestEffort(runId);
+      if (this.lockedForTurn.delete(runId)) {
+        this.wakesAtLease.delete(runId);
+        await this.releaseLeaseBestEffort(runId);
+      }
     }
   }
 
@@ -6887,9 +6921,14 @@ export class WorkflowEngine {
    * the lease is released, so any later result wakes the run itself; it only re-drives for a
    * checkpoint that is already settled, which the next turn replays past — so it cannot loop.
    */
-  private async redriveSettledSteps(runId: string, seqs: Set<number>): Promise<void> {
+  private async redriveSettledSteps(
+    runId: string,
+    seqs: Set<number>,
+    /** Which of `seqs` are settled, when already read (see honorWakeRequests). */
+    settled?: Set<number>,
+  ): Promise<void> {
     for (const seq of seqs) {
-      if (await this.stepSettled(runId, seq)) {
+      if (settled ? settled.has(seq) : await this.stepSettled(runId, seq)) {
         // Settled on this instance: its own resume drives the run. Re-driving would replay the
         // body once more, and a workflow body with effects between steps is not free to replay.
         // A settle still in flight here may be the one that wrote it: wait for its answer.
@@ -8352,7 +8391,9 @@ export class WorkflowEngine {
       // The lease is released by now: a wake another instance could not deliver during this turn
       // runs the next one.
       if (result.status === 'suspended') {
-        this.inBackground(this.honorWakeRequests(run.id, settledFans, served));
+        const awaited = this.awaitedAfterTurn.get(run.id);
+        this.awaitedAfterTurn.delete(run.id);
+        this.inBackground(this.honorWakeRequests(run.id, settledFans, served, awaited));
       } else if (TERMINAL_RUN_STATUSES.includes(result.status)) {
         this.inBackground(
           this.listWakeRequests(run.id).then((kept) => this.dropWakeRequests(kept)),
@@ -8363,6 +8404,8 @@ export class WorkflowEngine {
       held.stop();
       if (this.turnSettledFans.get(run.id) === settledFans) this.turnSettledFans.delete(run.id);
       if (this.turnServedWakes.get(run.id) === served) this.turnServedWakes.delete(run.id);
+      this.wakesAtLease.delete(run.id);
+      this.awaitedAfterTurn.delete(run.id);
     }
   }
 
@@ -8414,8 +8457,34 @@ export class WorkflowEngine {
     runId: string,
     settledFans: Map<number, number>,
     served: Set<string>,
+    awaited?: Set<number>,
   ): Promise<void> {
-    const kept = await this.listWakeRequests(runId);
+    let kept: KeptWake[];
+    const look = this.store.listEventIdsAndSettledSeqs;
+    if (look) {
+      // One read for both looks: the wakes kept for the run, and the dispatched steps the turn
+      // waits on that settled meanwhile (see redriveSettledSteps).
+      const seqs = awaited ? [...awaited] : [];
+      const { eventIds, settledSeqs } = await look.call(
+        this.store,
+        wakeRequestToken(runId),
+        WAKE_REQUEST_SCAN,
+        runId,
+        seqs,
+      );
+      if (awaited && awaited.size > 0) {
+        this.inBackground(this.redriveSettledSteps(runId, awaited, new Set(settledSeqs)));
+      }
+      if (eventIds.length === 0) return;
+      if (eventIds.every((id) => served.has(id))) {
+        await this.dropWakeRequests(eventIds.map((id) => ({ id, payload: null })));
+        return;
+      }
+      kept = await this.listWakeRequests(runId);
+    } else {
+      if (awaited && awaited.size > 0) this.inBackground(this.redriveSettledSteps(runId, awaited));
+      kept = await this.listWakeRequests(runId);
+    }
     const seen = (request: KeptWake) => wakeSeen(request, settledFans, served);
     const needed = kept.filter((request) => !seen(request));
     await this.dropWakeRequests(kept.filter(seen));
@@ -8445,6 +8514,13 @@ export class WorkflowEngine {
   private async noteServedWakes(runId: string): Promise<void> {
     const served = this.turnServedWakes.get(runId);
     if (!served) return;
+    const atLease = this.wakesAtLease.get(runId);
+    if (atLease) {
+      // Read with the lease this turn holds, before the turn reads the run's state.
+      this.wakesAtLease.delete(runId);
+      for (const id of atLease) served.add(id);
+      return;
+    }
     for (const request of await this.store.listBufferedEvents(
       wakeRequestToken(runId),
       WAKE_REQUEST_SCAN,
@@ -10530,9 +10606,9 @@ export class WorkflowEngine {
       if (suspendedOnFan) {
         this.inBackground(this.redriveSettledChildren(run.id, suspendedOnFan));
       }
-      if (suspendedOnSteps && awaitedSteps.size > 0) {
-        this.inBackground(this.redriveSettledSteps(run.id, awaitedSteps));
-      }
+      // Re-checked by the look the turn makes once it let go of the lease (honorWakeRequests).
+      if (suspendedOnSteps && awaitedSteps.size > 0)
+        this.awaitedAfterTurn.set(run.id, awaitedSteps);
       if (suspendedOnSteps && awaitedFans.length > 0) {
         this.inBackground(this.redriveSettledStepFans(run.id, awaitedFans));
       }

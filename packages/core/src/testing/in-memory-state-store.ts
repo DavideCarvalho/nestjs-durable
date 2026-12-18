@@ -306,6 +306,20 @@ export class InMemoryStateStore implements StateStore {
     nowMs: number,
     namespace?: string,
   ) => Promise<WorkflowRun[]>;
+  readonly tryLockRunAndGetWithEvents?: (
+    runId: string,
+    owner: string,
+    leaseUntilMs: number,
+    nowMs: number,
+    eventName: string,
+    eventLimit: number,
+  ) => Promise<{ run: WorkflowRun; eventIds: string[] } | null>;
+  readonly listEventIdsAndSettledSeqs?: (
+    eventName: string,
+    eventLimit: number,
+    runId: string,
+    seqs: number[],
+  ) => Promise<{ eventIds: string[]; settledSeqs: number[] }>;
 
   constructor(opts: { roundTripMethods?: boolean } = {}) {
     const on =
@@ -317,6 +331,21 @@ export class InMemoryStateStore implements StateStore {
       this.recordStepStart = (start) => this.recordStartFallback(start);
       this.tryLockRunAndGet = (runId, owner, until, now) =>
         this.lockAndGetFallback(runId, owner, until, now);
+      this.tryLockRunAndGetWithEvents = async (runId, owner, until, now, eventName, limit) => {
+        const run = await this.lockAndGetFallback(runId, owner, until, now);
+        if (!run) return null;
+        const events = await this.listBufferedEvents(eventName, limit);
+        return { run, eventIds: events.map((e) => e.id) };
+      };
+      this.listEventIdsAndSettledSeqs = async (eventName, limit, runId, seqs) => {
+        const events = await this.listBufferedEvents(eventName, limit);
+        const settled: number[] = [];
+        for (const seq of seqs) {
+          const cp = await this.getCheckpoint(runId, seq);
+          if (cp?.status === 'completed' || cp?.status === 'failed') settled.push(seq);
+        }
+        return { eventIds: events.map((e) => e.id), settledSeqs: settled };
+      };
       this.claimPendingRuns = async (limit, owner, until, now, namespace) => {
         const claimed: WorkflowRun[] = [];
         for (const run of await this.listPendingRuns(Number.MAX_SAFE_INTEGER, namespace)) {

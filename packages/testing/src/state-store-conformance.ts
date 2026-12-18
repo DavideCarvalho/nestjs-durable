@@ -1810,6 +1810,69 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
       expect(await store.tryLockRunAndGet('missing', 'a', 2_000, 1_000)).toBeNull();
     });
 
+    t(
+      'tryLockRunAndGetWithEvents takes the lease, reads the run and lists the event ids',
+      async () => {
+        if (!store.tryLockRunAndGetWithEvents) return;
+        await store.createRun(run({ status: 'suspended' }));
+        for (const [id, publishedAt, name] of [
+          ['w2', 200, 'wake:r1'],
+          ['w1', 100, 'wake:r1'],
+          ['w3', 300, 'wake:r1'],
+          ['x1', 50, 'wake:r2'],
+        ] as const) {
+          await store.bufferEvent({ name, payload: { fans: [] }, id, publishedAt });
+        }
+        const leased = await store.tryLockRunAndGetWithEvents(
+          'r1',
+          'a',
+          2_000,
+          1_000,
+          'wake:r1',
+          2,
+        );
+        expect(leased?.run.id).toBe('r1');
+        expect(leased?.run.status).toBe('suspended');
+        expect(leased?.run.lockedBy).toBe('a');
+        expect(leased?.run.lockedUntil).toBe(2_000);
+        // The oldest ones (listBufferedEvents order), at most the limit; returned in any order.
+        expect([...(leased?.eventIds ?? [])].sort()).toEqual(['w1', 'w2']);
+        // Held: another owner gets nothing, the lease is unchanged and nothing is consumed.
+        expect(
+          await store.tryLockRunAndGetWithEvents('r1', 'b', 3_000, 1_500, 'wake:r1', 10),
+        ).toBeNull();
+        expect((await store.getRun('r1'))?.lockedBy).toBe('a');
+        expect(await store.listBufferedEvents('wake:r1', 10)).toHaveLength(3);
+        // Expired: taken over; no event under the name reads as none.
+        const taken = await store.tryLockRunAndGetWithEvents('r1', 'b', 4_000, 2_000, 'none', 10);
+        expect(taken?.run.lockedBy).toBe('b');
+        expect(taken?.eventIds).toEqual([]);
+        expect(
+          await store.tryLockRunAndGetWithEvents('missing', 'a', 2_000, 1_000, 'wake:r1', 10),
+        ).toBeNull();
+      },
+    );
+
+    t('listEventIdsAndSettledSeqs lists event ids and the settled seqs in one read', async () => {
+      if (!store.listEventIdsAndSettledSeqs) return;
+      await store.createRun(run({ status: 'suspended' }));
+      const statuses = ['pending', 'completed', 'failed', 'running'] as const;
+      for (const [seq, status] of statuses.entries()) {
+        await store.saveCheckpoint(
+          checkpoint({ seq, kind: 'remote', stepId: `r1:${seq}`, status, output: undefined }),
+        );
+      }
+      await store.bufferEvent({ name: 'wake:r1', payload: null, id: 'w2', publishedAt: 200 });
+      await store.bufferEvent({ name: 'wake:r1', payload: null, id: 'w1', publishedAt: 100 });
+      const read = await store.listEventIdsAndSettledSeqs('wake:r1', 10, 'r1', [0, 1, 2, 3, 9]);
+      expect([...read.eventIds].sort()).toEqual(['w1', 'w2']);
+      expect([...read.settledSeqs].sort((a, b) => a - b)).toEqual([1, 2]);
+      const none = await store.listEventIdsAndSettledSeqs('other', 10, 'r1', []);
+      expect(none).toEqual({ eventIds: [], settledSeqs: [] });
+      const limited = await store.listEventIdsAndSettledSeqs('wake:r1', 1, 'missing', [1]);
+      expect(limited).toEqual({ eventIds: ['w1'], settledSeqs: [] });
+    });
+
     t('settleCheckpointsIfPending sends none of the input of the steps it settles', async () => {
       if (!statementLog || !store.settleCheckpointsIfPending) return;
       await store.createRun(run());
