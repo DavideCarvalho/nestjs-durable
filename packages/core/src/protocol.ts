@@ -57,10 +57,12 @@ export async function runStepHandler(
   };
   const after = opts.announceAfterMs ?? 0;
   let lateAnnounce: ReturnType<typeof setTimeout> | undefined;
+  let announced = false;
   if (announce && after > 0) {
     // Lazily: a step that settles within `after` sends no start at all (its result carries the
     // same `startedAt`); a longer one announces then, with the attempt's real start.
     lateAnnounce = setTimeout(() => {
+      announced = true;
       void announce(start).catch(() => undefined);
     }, after);
     (lateAnnounce as { unref?: () => void }).unref?.();
@@ -70,7 +72,14 @@ export async function runStepHandler(
   try {
     return await runHandler(task, handler, base);
   } finally {
-    if (lateAnnounce !== undefined) clearTimeout(lateAnnounce);
+    if (lateAnnounce !== undefined) {
+      clearTimeout(lateAnnounce);
+      // A handler that blocked the event loop past `after` (synchronous work) kept the timer from
+      // firing: it ran longer than the grace all the same, so it announces now, before its result.
+      if (!announced && announce && Date.now() - base.startedAt >= after) {
+        await announce(start).catch(() => undefined);
+      }
+    }
   }
 }
 

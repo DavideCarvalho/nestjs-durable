@@ -150,3 +150,23 @@ describe('BullMQTransport — heartbeat handler rejections', () => {
     }
   });
 });
+
+describe('BullMQTransport — stepStartGraceMs', () => {
+  const grace = (stepStartGraceMs: number | undefined) =>
+    (
+      new BullMQTransport({ connection, stepStartGraceMs }) as unknown as {
+        stepStartGraceMs: number;
+      }
+    ).stepStartGraceMs;
+
+  it('keeps a value a timer can wait for, and falls back to the default for NaN', () => {
+    expect(grace(undefined)).toBe(1_000);
+    expect(grace(250)).toBe(250);
+    expect(grace(0)).toBe(0);
+    expect(grace(-5)).toBe(0);
+    expect(grace(Number.NaN)).toBe(1_000);
+    // Past the largest timer delay Node fires the timer after 1ms: clamped instead.
+    expect(grace(Number.POSITIVE_INFINITY)).toBe(2 ** 31 - 1);
+    expect(grace(2 ** 40)).toBe(2 ** 31 - 1);
+  });
+});

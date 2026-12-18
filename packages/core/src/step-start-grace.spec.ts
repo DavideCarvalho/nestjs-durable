@@ -69,6 +69,32 @@ describe('runStepHandler start announcement', () => {
     expect(starts).toHaveLength(1);
   });
 
+  it('announces a step that blocked the event loop past the grace, before its result', async () => {
+    const order: string[] = [];
+    const starts: StepStart[] = [];
+    const result = await runStepHandler(
+      task,
+      async (n) => {
+        const until = Date.now() + 80;
+        while (Date.now() < until) {
+          // synchronous work: the grace timer cannot fire meanwhile
+        }
+        order.push('handler');
+        return (n as number) + 1;
+      },
+      async (s) => {
+        order.push('announce');
+        starts.push(s);
+      },
+      { announceAfterMs: 30 },
+    );
+    expect(result).toMatchObject({ status: 'completed', output: 2 });
+    expect(order).toEqual(['handler', 'announce']);
+    expect(starts[0]?.startedAt).toBe(result.startedAt);
+    await sleep(60);
+    expect(starts).toHaveLength(1);
+  });
+
   it('never fails the step over a failed late announcement', async () => {
     const result = await runStepHandler(
       task,

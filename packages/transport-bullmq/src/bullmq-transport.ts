@@ -198,6 +198,16 @@ async function withTimeout(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /**
+ * Normalise the `stepStartGraceMs` option: `undefined` or `NaN` → the default (1s), a negative value
+ * → `0` (announce before the handler), and at most the largest delay a timer takes (Node fires a
+ * longer one after 1ms).
+ */
+function normalizeStepStartGrace(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) return 1_000;
+  return Math.min(Math.max(0, value), MAX_TIMER_DELAY_MS);
+}
+
+/**
  * Normalise the `pingIntervalMs` option: `undefined` → the default interval, `0`/`false` → disabled
  * (the watchdog never starts), a positive finite number up to the timer limit → itself (verbatim,
  * including a caller's smaller interval for short-lived tests). Anything else (negative, NaN,
@@ -766,7 +776,7 @@ export class BullMQTransport implements Transport, ControlPlane {
     this.prefix = options.prefix ?? 'durable';
     this.#namespace = options.namespace;
     this.instanceId = options.instanceId ?? `ts-${hostname()}-${process.pid}`;
-    this.stepStartGraceMs = Math.max(0, options.stepStartGraceMs ?? 1_000);
+    this.stepStartGraceMs = normalizeStepStartGrace(options.stepStartGraceMs);
     this.concurrency = options.concurrency;
     this.pingIntervalMs = normalizePingInterval(options.pingIntervalMs);
     this.closeTimeoutMs = options.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS;
