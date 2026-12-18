@@ -5007,7 +5007,9 @@ export class WorkflowEngine {
       this.claimedRuns.delete(runId);
       return this.resumeLoadedRun(claimed, allowFailed);
     }
-    const held = this.executionLeases.has(runId);
+    // Held already: by an execution of the run here, or by the caller that took the lease for this
+    // very turn (runPending's per-run take); taking it again would fail and cost a statement.
+    const held = this.executionLeases.has(runId) || this.lockedForTurn.has(runId);
     const lockAndGet = held ? undefined : this.store.tryLockRunAndGet;
     const withEvents = held ? undefined : this.store.tryLockRunAndGetWithEvents;
     let locked = false;
