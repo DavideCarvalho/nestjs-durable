@@ -121,18 +121,27 @@ describe('MikroORM (Postgres) [real engine]', () => {
 let mysql: StartedMySqlContainer | undefined;
 let mysqlError: unknown;
 let mysqlFactory: Factory | undefined;
+/** The same database without a MikroORM query log, so the store takes its MySQL hot path. */
+let mysqlHotFactory: Factory | undefined;
 
 beforeAll(async () => {
+  const factories = (options: Parameters<typeof makeMikroOrmStoreFactory>[1]) => {
+    mysqlFactory = makeMikroOrmStoreFactory((o) => MySqlMikroORM.init(o), options);
+    mysqlHotFactory = makeMikroOrmStoreFactory(
+      (o) => MySqlMikroORM.init(o),
+      options,
+      {},
+      { logQueries: false },
+    );
+  };
   if (externalMysqlUrl) {
-    mysqlFactory = makeMikroOrmStoreFactory((options) => MySqlMikroORM.init(options), {
-      clientUrl: await dedicatedDatabaseUrl('mysql', externalMysqlUrl),
-    });
+    factories({ clientUrl: await dedicatedDatabaseUrl('mysql', externalMysqlUrl) });
     return;
   }
   if (skipped) return;
   try {
     mysql = await new MySqlContainer('mysql:8.0').start();
-    mysqlFactory = makeMikroOrmStoreFactory((options) => MySqlMikroORM.init(options), {
+    factories({
       host: mysql.getHost(),
       port: mysql.getPort(),
       user: mysql.getUsername(),
@@ -148,17 +157,34 @@ afterAll(async () => {
   await mysql?.stop();
 });
 
-describe('MikroORM (MySQL) [real engine]', () => {
-  runStateStoreContract('MikroORM (MySQL)', async (): Promise<StateStoreContext> => {
+function mysqlContext(factory: () => Factory | undefined) {
+  return async (): Promise<StateStoreContext> => {
     if (skipped && !externalMysqlUrl)
       throw new StateStoreUnavailableError('SKIP_TESTCONTAINERS set');
     if (mysqlError)
       throw new StateStoreUnavailableError(
         `MySQL testcontainer unavailable (is Docker running?): ${String(mysqlError)}`,
       );
-    if (!mysqlFactory) throw new StateStoreUnavailableError('MySQL container not started');
-    return mysqlFactory();
-  });
+    const make = factory();
+    if (!make) throw new StateStoreUnavailableError('MySQL container not started');
+    return make();
+  };
+}
+
+describe('MikroORM (MySQL) [real engine]', () => {
+  runStateStoreContract(
+    'MikroORM (MySQL)',
+    mysqlContext(() => mysqlFactory),
+  );
+});
+
+// The same contract on the MySQL hot path (hot-path.ts), which a MikroORM query log keeps off: no
+// log here, statements counted on the mysql2 pool.
+describe('MikroORM (MySQL, hot path) [real engine]', () => {
+  runStateStoreContract(
+    'MikroORM (MySQL, hot path)',
+    mysqlContext(() => mysqlHotFactory),
+  );
 });
 
 // --- Buffered child completions through the engine, on each real engine ---------------------------
@@ -217,5 +243,8 @@ describe.skipIf(skipped)('MikroORM buffered child completions [real engine]', ()
   });
   it('MySQL: a duplicate notification read back from a json column buffers nothing', async () => {
     await duplicateNotificationLeavesNoBuffer(mysqlFactory);
+  });
+  it('MySQL, hot path: a duplicate notification read back from a json column buffers nothing', async () => {
+    await duplicateNotificationLeavesNoBuffer(mysqlHotFactory);
   });
 });

@@ -18,8 +18,9 @@ export function makeMikroOrmStoreFactory(
   options: Options,
   durable: { schema?: string } = {},
   /**
-   * `logQueries: false`: no MikroORM query log (which keeps the SQLite store off its hot path);
-   * statements are counted on better-sqlite3 instead, and there is no statement log.
+   * `logQueries: false`: no MikroORM query log (which keeps the store off its SQLite and MySQL hot
+   * path); statements are counted on better-sqlite3 or the mysql2 pool instead, and there is no
+   * statement log.
    */
   counting: { logQueries?: boolean } = {},
 ): () => Promise<StateStoreContext> {
@@ -42,7 +43,7 @@ export function makeMikroOrmStoreFactory(
           }
         : {}),
     });
-    if (!logQueries) countNativeStatements(orm, () => statements++);
+    if (!logQueries) await countNativeStatements(orm, () => statements++);
     const store = new MikroOrmStateStore(orm, { schema: durable.schema });
     await store.ensureSchema();
     await truncateAll(orm, durable.schema);
@@ -82,11 +83,17 @@ async function truncateAll(orm: MikroORM, schema?: string): Promise<void> {
   }
 }
 
-/** Count every statement better-sqlite3 executes for `orm` (SQLite only; a no-op elsewhere). */
-function countNativeStatements(orm: MikroORM, count: () => void): void {
+/** Count every statement `orm` executes, on better-sqlite3 or the mysql2 pool (a no-op elsewhere). */
+async function countNativeStatements(orm: MikroORM, count: () => void): Promise<void> {
   const connection = orm.em.getConnection() as unknown as {
     database?: { prepare(sql: string): Record<string, unknown> };
+    getNativeClient?: () => Promise<unknown>;
   };
+  const platform = String(orm.em.getPlatform().constructor.name).toLowerCase();
+  if (platform.includes('mysql') && connection.getNativeClient) {
+    countPoolQueries((await connection.getNativeClient()) as MysqlPool, count);
+    return;
+  }
   const db = connection.database;
   if (!db) return;
   const prepare = db.prepare.bind(db);
@@ -106,4 +113,30 @@ function countNativeStatements(orm: MikroORM, count: () => void): void {
       },
     });
   };
+}
+
+interface MysqlPool {
+  getConnection(cb: (err: unknown, connection: unknown) => void): unknown;
+}
+
+/**
+ * Count every query on the connections `pool` hands out: Kysely takes one per statement or
+ * transaction, and a `pool.query` takes one too, so both go through here.
+ */
+function countPoolQueries(pool: MysqlPool, count: () => void): void {
+  const counted = new WeakSet<object>();
+  const getConnection = pool.getConnection.bind(pool);
+  pool.getConnection = (cb) =>
+    getConnection((err, connection) => {
+      const c = connection as { query?: (...args: unknown[]) => unknown } | undefined;
+      if (c && typeof c.query === 'function' && !counted.has(c)) {
+        counted.add(c);
+        const query = c.query.bind(c);
+        c.query = (...args: unknown[]) => {
+          count();
+          return query(...args);
+        };
+      }
+      cb(err, connection);
+    });
 }

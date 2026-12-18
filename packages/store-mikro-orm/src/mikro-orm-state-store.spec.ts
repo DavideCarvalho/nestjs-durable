@@ -16,7 +16,7 @@ runStateStoreContract(
   makeMikroOrmStoreFactory((options) => MikroORM.init(options), { dbName: ':memory:' }),
 );
 
-// The same contract on the SQLite hot path (sqlite-hot-path.ts), which a MikroORM query log keeps
+// The same contract on the SQLite hot path (hot-path.ts), which a MikroORM query log keeps
 // off: no log here, statements counted on better-sqlite3.
 runStateStoreContract(
   'MikroORM (sqlite, hot path)',
