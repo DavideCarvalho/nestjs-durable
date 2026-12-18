@@ -1024,11 +1024,23 @@ settling a batch of step results and reading the settled rows back in one statem
 first dispatch's `pending` row without a read first (`insertCheckpointIfAbsent`), and claiming pending
 runs in batches with `FOR UPDATE SKIP LOCKED` (`claimPendingRuns`). Several driving replicas without a
 run queue split the backlog instead of racing for the same rows, and each runs its batch concurrently.
-The Drizzle (Postgres), TypeORM, MikroORM and Prisma stores implement them on Postgres and MySQL (on
-MySQL, which has no `RETURNING`, the ones that still save a statement there); on SQLite they are
-left out. A custom store that omits them keeps working; the engine falls back to the read-then-write
-calls. A store for a database without `RETURNING` can build `settleResultsIfPending` for batches on
-its own batched calls with `settleResultsWithPlainCalls` from the core package.
+Two more fold the engine's reads of the wakes kept for a run into other statements: the lease take
+that also lists them (`tryLockRunAndGetWithEvents`), and the look a suspended turn makes once it let
+go of its lease, which also tells which of the steps it waits on settled meanwhile
+(`listEventIdsAndSettledSeqs`).
+
+The Drizzle, TypeORM, MikroORM and Prisma stores implement them on Postgres, MySQL (which has no
+`RETURNING`: the ones that still save a statement there) and SQLite (`RETURNING` since 3.35: Drizzle,
+TypeORM on better-sqlite3 and MikroORM all of them; Prisma the lease take and the two wake reads). A
+custom store that omits any of them keeps working; the engine falls back to the separate calls. A
+store for a database without `RETURNING` can build `settleResultsIfPending` for batches on its own
+batched calls with `settleResultsWithPlainCalls` from the core package.
+
+A turn's own completed, failed or suspended write also lets go of the run's lease: the engine puts
+`lockedBy: undefined, lockedUntil: undefined` in the `updateRunIf` patch instead of calling
+`releaseRunLock` after it. A custom store must clear those columns when a patch carries them (the
+shared StateStore contract checks it, for `updateRun` and `updateRunIf`); one that ignores them leaves
+the lease to expire, which delays the run's next turn by up to `leaseMs`.
 
 The sticky continuation recognizes the run row by the exact `updatedAt` its suspend wrote, so a store
 must keep that column to the millisecond. Every bundled store does on Postgres and MySQL (the
