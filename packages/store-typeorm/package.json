@@ -1,6 +1,6 @@
 {
   "name": "@dudousxd/nestjs-durable-store-typeorm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TypeORM adapter for the nestjs-durable StateStore",
   "license": "MIT",
   "author": "Davide Carvalho",
