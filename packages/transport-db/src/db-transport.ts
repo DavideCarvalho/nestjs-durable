@@ -375,20 +375,21 @@ export class DbTransport implements Transport {
         ? `INSERT INTO ${into} ON CONFLICT (${this.q('step_id')}) DO NOTHING`
         : `INSERT IGNORE INTO ${into}`;
       const now = this.now();
-      await this.exec.query(
-        sql,
-        chunk.flatMap((task) => [
-          task.stepId,
-          task.runId,
-          task.seq,
-          task.name,
-          task.group,
-          JSON.stringify(task.input ?? null),
-          task.attempt,
-          'pending',
-          now,
-        ]),
-      );
+      const params = chunk.flatMap((task) => [
+        task.stepId,
+        task.runId,
+        task.seq,
+        task.name,
+        task.group,
+        JSON.stringify(task.input ?? null),
+        task.attempt,
+        'pending',
+        now,
+      ]);
+      // InnoDB can roll the insert back as a deadlock against a worker claiming or settling rows of
+      // the same table; the insert is idempotent, so it is sent again instead of failing the step's
+      // dispatch (and with it the run).
+      await this.retryOnDeadlock(() => this.exec.query(sql, params));
     }
   }
 
@@ -740,19 +741,23 @@ export class DbTransport implements Transport {
       );
       return rows.length > 0;
     }
-    return this.exec.transaction(async (tx) => {
-      const held = await tx.query<{ step_id: string }>(
-        `SELECT ${this.q('step_id')} FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)} FOR UPDATE`,
-        [stepId, token],
-      );
-      if (held.length === 0) return false;
-      await tx.query(
-        `DELETE FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)}`,
-        [stepId, token],
-      );
-      await this.insertResult(result, tx);
-      return true;
-    });
+    // A deadlock rolls the whole transaction back, claim check included: it is run again (the
+    // result would otherwise wait for the claim to lapse and the task to be re-run).
+    return this.retryOnDeadlock(() =>
+      this.exec.transaction(async (tx) => {
+        const held = await tx.query<{ step_id: string }>(
+          `SELECT ${this.q('step_id')} FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)} FOR UPDATE`,
+          [stepId, token],
+        );
+        if (held.length === 0) return false;
+        await tx.query(
+          `DELETE FROM ${t} WHERE ${this.q('step_id')} = ${this.ph(1)} AND ${this.q('claimed_by')} = ${this.ph(2)}`,
+          [stepId, token],
+        );
+        await this.insertResult(result, tx);
+        return true;
+      }),
+    );
   }
 
   /**

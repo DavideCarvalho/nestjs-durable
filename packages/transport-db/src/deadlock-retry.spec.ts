@@ -58,3 +58,45 @@ describe('DbTransport run queue on a deadlock', () => {
     await transport.close();
   });
 });
+
+describe('DbTransport step dispatch on a deadlock', () => {
+  for (const [dialect, code] of [
+    ['mysql', 'ER_LOCK_DEADLOCK'],
+    ['postgres', '40P01'],
+  ] as const) {
+    it(`writes the task once the ${dialect} deadlock is broken, instead of failing the dispatch`, async () => {
+      let left = 2;
+      const inserts: string[] = [];
+      const exec: SqlExecutor = {
+        dialect,
+        escapeId: (id) => (dialect === 'mysql' ? `\`${id}\`` : `"${id}"`),
+        query: async <T>(sql: string): Promise<T[]> => {
+          if (/^INSERT/.test(sql.trim()) && sql.includes('_transport_tasks')) {
+            inserts.push(sql);
+            if (left > 0) {
+              left -= 1;
+              throw Object.assign(new Error('Deadlock found when trying to get lock'), { code });
+            }
+          }
+          return [];
+        },
+        transaction: async (fn) => fn({ query: async () => [] }),
+      };
+      const transport = new DbTransport({ executor: exec, autoCreate: false });
+      await expect(
+        transport.dispatch({
+          runId: 'r1',
+          seq: 0,
+          stepId: 'r1:0',
+          name: 'charge',
+          group: 'charge',
+          input: 1,
+          attempt: 1,
+        }),
+      ).resolves.toBeUndefined();
+      expect(left).toBe(0);
+      expect(inserts).toHaveLength(3);
+      await transport.close();
+    });
+  }
+});
