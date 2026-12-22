@@ -253,6 +253,9 @@ export function durableEntities(
       },
       // App-facing reads with tenancy on: `tenant_id = ? ORDER BY created_at DESC`.
       { name: 'durable_workflow_runs_tenant_idx', properties: ['tenantId', 'createdAt'] },
+      // `listRuns` pages newest first: a console's page reads its rows off this index instead of
+      // sorting every run that matches.
+      { name: 'durable_workflow_runs_created_at_idx', properties: ['createdAt', 'id'] },
     ],
     properties: {
       id: { type: 'string', primary: true, fieldName: col('id') },

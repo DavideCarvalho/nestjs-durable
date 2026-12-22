@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
+import { ensurePgIndex } from './concurrent-index';
 import { rowsOf } from './executor';
 import { durableSchemaName } from './schema';
 
@@ -129,6 +130,8 @@ export const DURABLE_PG_DDL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "durable_workflow_runs_tenant_idx" ON "durable_workflow_runs" USING btree ("tenant_id","created_at")`,
   `CREATE INDEX IF NOT EXISTS "durable_schedules_tenant_idx" ON "durable_schedules" USING btree ("tenant_id")`,
   `CREATE INDEX IF NOT EXISTS "durable_signal_ids_expires_at_idx" ON "durable_signal_ids" USING btree ("expires_at")`,
+  `CREATE INDEX IF NOT EXISTS "durable_workflow_runs_created_at_idx" ON "durable_workflow_runs" USING btree ("created_at","id")`,
+  `CREATE INDEX IF NOT EXISTS "durable_signal_waiters_token_prefix_idx" ON "durable_signal_waiters" USING btree ("token" text_pattern_ops)`,
 ];
 
 /**
@@ -224,9 +227,13 @@ function ddlTarget(statement: string): DdlTarget | undefined {
  * transaction under a `pg_advisory_xact_lock`, so N pods booting together heal the schema once and
  * the rest see it done. Only ever touches the `durable_*` tables.
  *
- * The DDL is all `IF NOT EXISTS`, which does not say whether it created anything, so the current
- * durable tables, columns and indexes are read from the catalog first (inside the lock) and each
- * statement that will create something is recorded. When anything was created on an EXISTING durable
+ * The current durable tables, columns and indexes are read from the catalog first (inside the lock),
+ * and only the statements that will create something run. An `IF NOT EXISTS` that finds its object
+ * still locks the table first: `ALTER TABLE` against every read and write, `CREATE INDEX` against
+ * every write, both queued behind whatever transaction is open on it, and held to the end of this
+ * transaction. An index missing from a table that already existed is built after the transaction,
+ * concurrently (see `concurrent-index.ts`); one that could not be built is warned about and tried
+ * again on the next boot. When anything was created on an EXISTING durable
  * schema, ONE warning listing it goes to `options.logger` (default `console`) after the transaction
  * commits; see {@link drizzlePgSchemaRepairWarning}. A current schema and a fresh install log nothing.
  */
@@ -246,7 +253,7 @@ export async function ensureDrizzlePgDurableSchema(
   // The schema itself is created below, only when missing (`CREATE SCHEMA IF NOT EXISTS` needs the
   // CREATE privilege on the database even when the schema exists).
   const ddl = durablePgDdl(schema).filter((statement) => !statement.startsWith('CREATE SCHEMA'));
-  const { repairs, freshInstall } = await db.transaction(async (tx) => {
+  const { repairs, freshInstall, missingIndexes } = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
     const hasSchema =
       schema === undefined ||
@@ -272,7 +279,9 @@ export async function ensureDrizzlePgDurableSchema(
     const indexes = new Set(
       rowsOf<{ name: string }>(
         await tx.execute(
-          sql`SELECT indexname AS name FROM pg_indexes WHERE ${inSchema('schemaname')} AND left(tablename, 8) = 'durable_'`,
+          sql`SELECT c.relname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+            WHERE ${inSchema('n.nspname')} AND left(t.relname, 8) = 'durable_' AND i.indisvalid`,
         ),
       ).map((row) => row.name),
     );
@@ -287,9 +296,17 @@ export async function ensureDrizzlePgDurableSchema(
     const created = new Set<string>();
     const ddlTables = new Set<string>();
     const applied: string[] = [];
+    const missingIndexes: { index: string; table: string; statement: string }[] = [];
     for (const statement of ddl) {
       const target = ddlTarget(statement);
-      await tx.execute(sql.raw(statement));
+      if (target?.kind === 'index' && !created.has(target.table)) {
+        if (!indexes.has(target.index)) missingIndexes.push({ ...target, statement });
+        continue;
+      }
+      const exists =
+        (target?.kind === 'table' && tables.has(target.table)) ||
+        (target?.kind === 'column' && columns.has(`${target.table}.${target.column}`));
+      if (!exists) await tx.execute(sql.raw(statement));
       if (!target) continue;
       if (target.kind === 'table') {
         ddlTables.add(target.table);
@@ -299,13 +316,29 @@ export async function ensureDrizzlePgDurableSchema(
         }
       } else if (created.has(target.table)) {
         // Part of creating that table just now: not a separate repair.
-      } else if (target.kind === 'index' && !indexes.has(target.index)) {
-        applied.push(`created index ${target.index} on ${target.table}`);
       } else if (target.kind === 'column' && !columns.has(`${target.table}.${target.column}`)) {
         applied.push(`added column ${target.table}.${target.column}`);
       }
     }
-    return { repairs: applied, freshInstall: created.size === ddlTables.size };
+    return {
+      repairs: applied,
+      freshInstall: created.size === ddlTables.size,
+      missingIndexes,
+    };
   });
+  for (const { index, table, statement } of missingIndexes) {
+    try {
+      const built = await ensurePgIndex(async (text) => rowsOf(await db.execute(sql.raw(text))), {
+        name: index,
+        schema,
+        statement,
+      });
+      if (built) repairs.push(`created index ${index} on ${table}`);
+    } catch (error) {
+      logger.warn(
+        `[nestjs-durable] store-drizzle could not create the index ${index} on ${table} (reads that need it scan the table until it exists); retrying on the next boot: ${(error as Error).message}`,
+      );
+    }
+  }
   if (repairs.length > 0 && !freshInstall) logger.warn(drizzlePgSchemaRepairWarning(repairs));
 }
