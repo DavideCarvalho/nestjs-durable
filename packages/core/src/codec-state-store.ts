@@ -220,6 +220,15 @@ export class CodecStateStore implements StateStore {
   ) => Promise<void>;
   /** Decodes each run like {@link getRun}. Bound only when the inner store has it. */
   readonly getRuns?: (runIds: string[]) => Promise<WorkflowRun[]>;
+  /** Forwarded verbatim: ids carry no payload. */
+  readonly listFinishedRunIds?: (runIds: string[]) => Promise<string[]>;
+  /** Forwarded verbatim: a group name is not encoded. */
+  readonly listPendingStepGroups?: (statuses: RunStatus[]) => Promise<string[]>;
+  /** Decodes each checkpoint. Bound only when the inner store has it. */
+  readonly listCheckpointsByNamePrefixOfRuns?: (
+    runIds: string[],
+    prefixes: string[],
+  ) => Promise<StepCheckpoint[]>;
   /** Decodes each payload like {@link takeBufferedSignal}. Bound only when the inner store has it. */
   readonly listBufferedSignals?: (
     tokenPrefix: string,
@@ -386,6 +395,14 @@ export class CodecStateStore implements StateStore {
     if (getRuns)
       this.getRuns = async (runIds) =>
         (await getRuns.call(inner, runIds)).map((r) => this.decRun(r) as WorkflowRun);
+    const finished = inner.listFinishedRunIds;
+    if (finished) this.listFinishedRunIds = (runIds) => finished.call(inner, runIds);
+    const stepGroups = inner.listPendingStepGroups;
+    if (stepGroups) this.listPendingStepGroups = (statuses) => stepGroups.call(inner, statuses);
+    const prefixedOfRuns = inner.listCheckpointsByNamePrefixOfRuns;
+    if (prefixedOfRuns)
+      this.listCheckpointsByNamePrefixOfRuns = async (runIds, prefixes) =>
+        (await prefixedOfRuns.call(inner, runIds, prefixes)).map((c) => this.decCp(c));
     const listBuffered = inner.listBufferedSignals;
     if (listBuffered)
       this.listBufferedSignals = async (tokenPrefix, afterId, limit) =>

@@ -412,6 +412,39 @@ export class TypeOrmStateStore implements StateStore {
     return rows.map(fromRunEntity);
   }
 
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.runs().find({
+      select: { id: true },
+      where: { id: In([...new Set(runIds)]), status: In([...TERMINAL_RUN_STATUSES]) },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * The distinct groups the unfinished runs' pending dispatched steps wait on. Two reads, not a join:
+   * the planner may take a join as a scan of every checkpoint the store ever kept.
+   */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const runs = await this.runs().find({
+      select: { id: true },
+      where: { status: In(statuses) },
+    });
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.checkpoints()
+        .createQueryBuilder('cp')
+        .select('DISTINCT cp.workerGroup', 'group')
+        .where({ runId: In(runIds), kind: 'remote', status: 'pending' })
+        .getRawMany<{ group: string | null }>();
+      for (const row of rows) if (row.group) groups.add(row.group);
+    }
+    return [...groups];
+  }
+
   async deleteRun(runId: string): Promise<void> {
     // Child rows first, then the run — checkpoints, signal waiters, attribute rows.
     await this.checkpoints().delete({ runId });
@@ -818,6 +851,14 @@ export class TypeOrmStateStore implements StateStore {
     if (query.updatedAfter !== undefined) {
       qb.andWhere('r.updatedAt >= :updatedAfter', { updatedAfter: new Date(query.updatedAfter) });
     }
+    if (query.createdBefore !== undefined) {
+      qb.andWhere('r.createdAt <= :createdBefore', {
+        createdBefore: new Date(query.createdBefore),
+      });
+    }
+    if (query.wakeBefore !== undefined) {
+      qb.andWhere('r.wakeAt <= :wakeBefore', { wakeBefore: new Date(query.wakeBefore) });
+    }
     // The tenant partition. This is not only a dashboard facet: the engine's execution-timeout sweep
     // finds its in-flight runs through `listRuns({ workflow, status, namespace })`, so without this
     // predicate a namespaced worker would cancel ANOTHER tenant's long-running runs. `undefined`
@@ -1121,7 +1162,16 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
+    const runId = In([...new Set(runIds)]);
     const rows = await this.checkpoints().find({
       where: prefixes.map((p) => ({ runId, name: Like(`${p}%`) })),
       order: { seq: 'ASC' },
@@ -1221,16 +1271,28 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async putSignalWaiter(waiter: SignalWaiter): Promise<void> {
-    await this.waiters().save({
-      token: waiter.token,
-      runId: waiter.runId,
-      seq: waiter.seq,
-      parallelGroup: waiter.parallelGroup ?? null,
-    });
+    // One upsert. `save` reads the row, then inserts or updates it in a transaction of its own: two
+    // runs starting to wait on one token at once both read none, and one of them failed.
+    await this.waiters().upsert(
+      {
+        token: waiter.token,
+        runId: waiter.runId,
+        seq: waiter.seq,
+        parallelGroup: waiter.parallelGroup ?? null,
+      },
+      ['token'],
+    );
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
-    const rows = await this.waiters().find({ where: { token: Like(`${prefix}%`) } });
+    const sqlite = ['sqlite', 'better-sqlite3', 'sqljs'].includes(this.dataSource.options.type);
+    const end = sqlite ? prefixEnd(prefix) : undefined;
+    // A query builder: the `And` operator a `find` would need is not in every TypeORM of the peer range.
+    const query = this.waiters()
+      .createQueryBuilder('w')
+      .where('w.token LIKE :like', { like: `${prefix}%` });
+    if (end !== undefined) query.andWhere('w.token >= :prefix AND w.token < :end', { prefix, end });
+    const rows = await query.getMany();
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
     // only the exact matches.
     return rows
@@ -1304,16 +1366,21 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
-    const e = await this.waiters().findOneBy({ token });
-    if (!e) return null;
-    const waiter: SignalWaiter = {
-      token: e.token,
-      runId: e.runId,
-      seq: e.seq,
-      parallelGroup: e.parallelGroup ?? undefined,
-    };
-    await this.waiters().delete({ token });
-    return waiter;
+    // The delete's affected count decides who took it, so two concurrent signals never both get the
+    // waiter. One that loses reads again: the row is gone, or another waiter's by now.
+    for (;;) {
+      const e = await this.waiters().findOneBy({ token });
+      if (!e) return null;
+      const { runId, seq } = e;
+      const deleted = await this.waiters().delete({ token, runId, seq });
+      if (deleted.affected !== 1) continue;
+      return {
+        token: e.token,
+        runId: e.runId,
+        seq: e.seq,
+        parallelGroup: e.parallelGroup ?? undefined,
+      };
+    }
   }
 
   async removeSignalWaiter(waiter: SignalWaiter): Promise<void> {
@@ -1327,10 +1394,8 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const e = await this.buffered().findOne({ where: { token }, order: { id: 'ASC' } });
-    if (!e) return null;
-    await this.buffered().delete({ id: e.id });
-    return { payload: e.payload ?? undefined };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(
@@ -1736,6 +1801,20 @@ async function updateIfPending(
     .where({ runId, seq, status: 'pending' })
     .execute();
   return (result.affected ?? 0) > 0;
+}
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
+
+/**
+ * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined
+ * when its last character has no plain successor. SQLite's `LIKE` ignores ASCII case, so no index
+ * serves it: with this range next to it, the primary key does.
+ */
+function prefixEnd(prefix: string): string | undefined {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!(last < 0x7f)) return undefined;
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
 /** Whether `err` is the driver's duplicate-key error (Postgres, MySQL/MariaDB, SQLite). */

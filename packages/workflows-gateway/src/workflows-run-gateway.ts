@@ -353,7 +353,8 @@ export class WorkflowsRunGateway extends RunGateway {
     return all.filter(
       (i) =>
         !exclude.has(i.workflow) &&
-        (query.updatedAfter === undefined || i.updatedAt > query.updatedAfter),
+        (query.updatedAfter === undefined || i.updatedAt > query.updatedAfter) &&
+        (query.createdBefore === undefined || i.createdAt <= query.createdBefore),
     );
   }
 }

@@ -9,6 +9,7 @@ import {
   type FanPageQuery,
   fanPageEtag,
   type GroupHealth,
+  getRunsByIds,
   indexWaitersByRun,
   LIFECYCLE_REGISTRY_WORKFLOW,
   type LifecycleDelivery,
@@ -342,22 +343,23 @@ export class StoreRunGateway implements RunGateway {
    * paginated run listing (e.g. "which of MY suspended runs are stuck at a breakpoint") without
    * re-deriving `listRuns`' waiter read or querying `durable_step_checkpoints` directly. Mirrors
    * `listRuns`' waiting computation (the requested runs' signal waiters + `resolveRunWaiting`), but ALSO
-   * bulk-fetches the currently-suspended runs to check real status: `engine.cancel` (the non-compensate
+   * bulk-fetches those runs to check real status: `engine.cancel` (the non-compensate
    * path) doesn't clear a run's signal waiter row, so a cancelled run can leave an ORPHANED waiter
    * behind — trusting waiter presence alone would wrongly report a terminal run as still waiting.
    * Two bulk reads total (never one query per requested id), same as `listRuns`.
    */
   async waitingFor(runIds: string[]): Promise<Record<string, RunWaiting>> {
     if (runIds.length === 0) return {};
-    const idSet = new Set(runIds);
-    const [suspended, waiters] = await Promise.all([
-      this.store.listRuns(this.scoped({ statuses: ['suspended'] })),
+    const { tenantIds } = this.scoped({} as RunQuery);
+    const [runs, waiters] = await Promise.all([
+      getRunsByIds(this.store, runIds),
       listSignalWaitersOfRuns(this.store, runIds),
     ]);
     const waiterByRun = indexWaitersByRun(waiters);
     const result: Record<string, RunWaiting> = {};
-    for (const run of suspended) {
-      if (!idSet.has(run.id)) continue;
+    for (const run of runs.values()) {
+      if (run.status !== 'suspended') continue;
+      if (tenantIds && !tenantIds.includes(run.tenantId ?? null)) continue;
       const waiting = resolveRunWaiting(run, waiterByRun);
       if (waiting) result[run.id] = waiting;
     }

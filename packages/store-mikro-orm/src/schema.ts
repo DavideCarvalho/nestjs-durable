@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MikroORM } from '@mikro-orm/core';
+import { ensurePgIndex, type PgIndexOutcome } from './concurrent-index';
 import { durableSchemaName, WorkflowRunEntity } from './entities';
 import {
   ensurePgLifecyclePendingIndex,
@@ -59,7 +60,9 @@ const SCHEMA_LOCK_NAME = 'durable_schema';
  * computed fingerprint, which forces a one-time re-heal on the next boot of every pod against every
  * database (the stored marker no longer matches), then settles back to the cheap steady-state path.
  */
-const SCHEMA_REVISION = 2; // 2: the Postgres owed-lifecycle partial index (see healLifecycleIndex)
+// 2: the Postgres owed-lifecycle partial index (see healLifecycleIndex)
+// 3: the Postgres waiter-token prefix index (see healTokenPrefixIndex)
+const SCHEMA_REVISION = 3;
 
 /**
  * Where {@link ensureMikroOrmDurableSchema} reports a schema repair it actually applied. `console`
@@ -261,7 +264,7 @@ function isRequiredStructure(statement: string): boolean {
 }
 
 /** Map the ORM's platform class name onto the dialect we branch lock + DDL syntax on. */
-function detectSqlDialect(orm: MikroORM): SqlDialect {
+export function detectSqlDialect(orm: MikroORM): SqlDialect {
   const platform = String(orm.em.getPlatform().constructor.name).toLowerCase();
   if (platform.includes('mysql') || platform.includes('maria')) return 'mysql';
   if (platform.includes('postgre')) return 'postgres';
@@ -554,13 +557,26 @@ export async function ensureMikroOrmDurableSchema(
       return;
     }
     const limit = options.blockingAlterRowLimit ?? DEFAULT_BLOCKING_ALTER_ROW_LIMIT;
-    const { repairs, freshInstall, deferred } = await healDurableSchema(orm, dialect, limit, where);
+    // Before the diff, which would build it with a plain `create index` that blocks every write.
+    const listing = await healListingIndex(orm, dialect, where, logger);
+    const { repairs, freshInstall, deferred } = await healDurableSchema(
+      orm,
+      dialect,
+      limit,
+      where,
+      // Not there yet: leave it to the next boot rather than to that plain `create index`.
+      listing.ok ? undefined : LISTING_INDEX,
+    );
     const indexed = await healLifecycleIndex(orm, dialect, where, logger);
-    if (indexed.built && !freshInstall) repairs.push(...indexed.repairs);
+    const prefixed = await healTokenPrefixIndex(orm, dialect, where, logger);
+    for (const heal of [listing, indexed, prefixed]) {
+      if (heal.built && !freshInstall) repairs.push(...heal.repairs);
+    }
     // A deferred statement (or an index that could not be built) leaves the schema behind: keep the
     // marker stale so the next boot re-checks (and applies it, once the table is small enough or the
     // operator ran it).
-    if (deferred.length === 0 && indexed.ok) await writeFingerprint(orm, dialect, expected, where);
+    if (deferred.length === 0 && listing.ok && indexed.ok && prefixed.ok)
+      await writeFingerprint(orm, dialect, expected, where);
     if (repairs.length > 0 && !freshInstall) logger.warn(mikroOrmSchemaRepairWarning(repairs));
     if (deferred.length > 0) logger.warn(mikroOrmDeferredAlterWarning(deferred, limit));
   } finally {
@@ -581,7 +597,7 @@ async function healLifecycleIndex(
   dialect: SqlDialect,
   where: DurableLocation,
   logger: { warn: (message: string) => void },
-): Promise<{ ok: boolean; built: boolean; repairs: string[] }> {
+): Promise<IndexHeal> {
   if (dialect !== 'postgres') return { ok: true, built: false, repairs: [] };
   const meta = [...orm.getMetadata().getAll().values()].find(
     (m) => m.class === WorkflowRunEntity || m.tableName === 'durable_workflow_runs',
@@ -594,7 +610,7 @@ async function healLifecycleIndex(
       ? where.quote(meta.tableName)
       : `${where.quote(where.schema)}.${where.quote(meta.tableName)}`;
   try {
-    const built = await ensurePgLifecyclePendingIndex(
+    const outcome = await ensurePgLifecyclePendingIndex(
       (sql) => orm.em.getConnection().execute(sql),
       {
         schema: where.schema,
@@ -603,14 +619,106 @@ async function healLifecycleIndex(
         predicate: `${column('tags')}::text LIKE '${LIFECYCLE_PENDING_LIKE}'`,
       },
     );
-    return {
-      ok: true,
-      built,
-      repairs: built ? [`created index ${LIFECYCLE_PENDING_INDEX} on ${meta.tableName}`] : [],
-    };
+    return indexHeal(outcome, `created index ${LIFECYCLE_PENDING_INDEX} on ${meta.tableName}`);
   } catch (error) {
     logger.warn(
       `[nestjs-durable] store-mikro-orm could not create the partial index ${LIFECYCLE_PENDING_INDEX} (the owed-lifecycle listing scans the runs table until it exists); retrying on the next boot: ${(error as Error).message}`,
+    );
+    return { ok: false, built: false, repairs: [] };
+  }
+}
+
+/** The newest-first run listing's index, as the entity declares it. */
+const LISTING_INDEX = 'durable_workflow_runs_created_at_idx';
+
+/**
+ * Postgres, on a runs table that already exists: the newest-first listing's index (declared on the
+ * entity, {@link LISTING_INDEX}), built concurrently. A new table gets it from the additive heal; one
+ * that could not be built here waits for the next boot.
+ */
+async function healListingIndex(
+  orm: MikroORM,
+  dialect: SqlDialect,
+  where: DurableLocation,
+  logger: { warn: (message: string) => void },
+): Promise<IndexHeal> {
+  return healPgIndex(orm, dialect, where, logger, {
+    table: 'durable_workflow_runs',
+    name: LISTING_INDEX,
+    columns: (column) => `${column('createdAt')}, ${column('id')}`,
+  });
+}
+
+/**
+ * Postgres: `listSignalWaiters(prefix)` runs each time a run settles, and only a `text_pattern_ops`
+ * index serves a prefix `LIKE` when the database's collation is not C. Entity metadata cannot say an
+ * operator class for one dialect only, so it is created here.
+ */
+async function healTokenPrefixIndex(
+  orm: MikroORM,
+  dialect: SqlDialect,
+  where: DurableLocation,
+  logger: { warn: (message: string) => void },
+): Promise<IndexHeal> {
+  return healPgIndex(orm, dialect, where, logger, {
+    table: 'durable_signal_waiters',
+    name: 'durable_signal_waiters_token_prefix_idx',
+    columns: (column) => `${column('token')} text_pattern_ops`,
+  });
+}
+
+/** The index a `create index` statement creates, or undefined for any other statement. */
+function createdIndexName(statement: string): string | undefined {
+  return statement.match(/^create\s+index\s+(?:if\s+not\s+exists\s+)?["`]([^"`]+)["`]/i)?.[1];
+}
+
+/**
+ * What an index heal did. `ok: false` when the index is not there afterwards: it could not be built
+ * (warned), or another instance is still building it. The fingerprint is not recorded then, so the
+ * next boot looks again, and repairs what a build that died left behind.
+ */
+interface IndexHeal {
+  ok: boolean;
+  built: boolean;
+  repairs: string[];
+}
+
+function indexHeal(outcome: PgIndexOutcome, repair: string): IndexHeal {
+  const built = outcome === 'built';
+  return { ok: outcome !== 'building', built, repairs: built ? [repair] : [] };
+}
+
+async function healPgIndex(
+  orm: MikroORM,
+  dialect: SqlDialect,
+  where: DurableLocation,
+  logger: { warn: (message: string) => void },
+  index: { table: string; name: string; columns: (column: (prop: string) => string) => string },
+): Promise<IndexHeal> {
+  const none = { ok: true, built: false, repairs: [] };
+  if (dialect !== 'postgres') return none;
+  const meta = [...orm.getMetadata().getAll().values()].find((m) => m.tableName === index.table);
+  if (!meta) return none;
+  const properties = meta.properties as Record<string, { fieldNames?: string[] } | undefined>;
+  const column = (prop: string) => where.quote(properties[prop]?.fieldNames?.[0] ?? prop);
+  const table =
+    where.schema === undefined
+      ? where.quote(index.table)
+      : `${where.quote(where.schema)}.${where.quote(index.table)}`;
+  const query = (sql: string): Promise<unknown> => orm.em.getConnection().execute(sql);
+  try {
+    const [found] = ((await query(`select to_regclass('${table}') is not null as found`)) ??
+      []) as Array<{ found: boolean }>;
+    if (!found?.found) return none;
+    const outcome = await ensurePgIndex(query, {
+      name: index.name,
+      schema: where.schema,
+      statement: `CREATE INDEX IF NOT EXISTS ${where.quote(index.name)} ON ${table} (${index.columns(column)})`,
+    });
+    return indexHeal(outcome, `created index ${index.name} on ${index.table}`);
+  } catch (error) {
+    logger.warn(
+      `[nestjs-durable] store-mikro-orm could not create the index ${index.name} (reads that need it scan ${index.table} until it exists); retrying on the next boot: ${(error as Error).message}`,
     );
     return { ok: false, built: false, repairs: [] };
   }
@@ -627,6 +735,7 @@ async function healDurableSchema(
   dialect: SqlDialect,
   blockingAlterRowLimit: number,
   where: DurableLocation,
+  skipIndex: string | undefined,
 ): Promise<{
   repairs: string[];
   freshInstall: boolean;
@@ -659,6 +768,7 @@ async function healDurableSchema(
   const repairs: string[] = [];
   const deferred: Array<{ table: string; rows: number; statement: string }> = [];
   for (const statement of ours) {
+    if (skipIndex !== undefined && createdIndexName(statement) === skipIndex) continue;
     const table = targetTable(statement) as string;
     if (dialect === 'mysql' && !created.has(table) && isColumnTypeChange(statement)) {
       const rows = await estimatedRowCount(orm, table, where);

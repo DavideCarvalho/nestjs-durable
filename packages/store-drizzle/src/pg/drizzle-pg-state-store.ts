@@ -481,6 +481,45 @@ export class DrizzlePgStateStore implements StateStore {
     return rows.map(fromRunRow);
   }
 
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: this.t.workflowRuns.id })
+      .from(this.t.workflowRuns)
+      .where(
+        and(
+          inArray(this.t.workflowRuns.id, [...new Set(runIds)]),
+          inArray(this.t.workflowRuns.status, [...TERMINAL_RUN_STATUSES]),
+          this.scope(),
+        ),
+      );
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * The distinct groups the unfinished runs' pending dispatched steps wait on. Two reads, not a join:
+   * the planner may take a join as a scan of every checkpoint the store ever kept.
+   */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const { stepCheckpoints: cp, workflowRuns: r } = this.t;
+    const runs = await this.db
+      .select({ id: r.id })
+      .from(r)
+      .where(and(inArray(r.status, statuses), this.scope()));
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.db
+        .selectDistinct({ group: cp.workerGroup })
+        .from(cp)
+        .where(and(inArray(cp.runId, runIds), eq(cp.kind, 'remote'), eq(cp.status, 'pending')));
+      for (const row of rows) if (row.group) groups.add(row.group);
+    }
+    return [...groups];
+  }
+
   async deleteRun(runId: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await deleteRunsCascade(this.t, tx, [runId]);
@@ -1053,6 +1092,12 @@ export class DrizzlePgStateStore implements StateStore {
       query.updatedAfter !== undefined
         ? gte(this.t.workflowRuns.updatedAt, new Date(query.updatedAfter))
         : undefined,
+      query.createdBefore !== undefined
+        ? lte(this.t.workflowRuns.createdAt, new Date(query.createdBefore))
+        : undefined,
+      query.wakeBefore !== undefined
+        ? lte(this.t.workflowRuns.wakeAt, new Date(query.wakeBefore))
+        : undefined,
       // The tenant boundary. Also the engine's execution-timeout sweep path
       // (`listRuns({ workflow, status, namespace })`) — unscoped, it would cancel another tenant's runs.
       namespaceFilter(this.t, query.namespace),
@@ -1376,13 +1421,21 @@ export class DrizzlePgStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
     const rows = await this.db
       .select()
       .from(this.t.stepCheckpoints)
       .where(
         and(
-          eq(this.t.stepCheckpoints.runId, runId),
+          inArray(this.t.stepCheckpoints.runId, [...new Set(runIds)]),
           or(...prefixes.map((p) => like(this.t.stepCheckpoints.name, `${escapeLike(p)}%`))),
         ),
       )
@@ -1747,6 +1800,9 @@ export class DrizzlePgStateStore implements StateStore {
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
 
 /** Rows per `UPDATE … FROM (VALUES …)`: 17 parameters each, well under Postgres's 65535. */
 const CHECKPOINT_BATCH_ROWS = 500;

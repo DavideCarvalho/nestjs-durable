@@ -50,6 +50,9 @@ import {
  */
 const RETENTION_EXCLUDED = [LIFECYCLE_REGISTRY_WORKFLOW];
 
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
+
 /** How many run ids `listRuns` loads per `IN (...)`, so an unbounded listing stays under every
  *  engine's bind-parameter limit. */
 const LIST_RUNS_LOAD_CHUNK = 500;
@@ -493,6 +496,36 @@ export class PrismaStateStore implements StateStore {
     return rows.map(fromRunRow);
   }
 
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db.durableWorkflowRun.findMany({
+      where: { id: { in: [...new Set(runIds)] }, status: { in: [...TERMINAL_RUN_STATUSES] } },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const runs = await this.db.durableWorkflowRun.findMany({
+      where: { status: { in: statuses } },
+      select: { id: true },
+    });
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.db.durableStepCheckpoint.findMany({
+        where: { runId: { in: runIds }, kind: 'remote', status: 'pending' },
+        select: { workerGroup: true },
+        distinct: ['workerGroup'],
+      });
+      for (const row of rows) if (row.workerGroup) groups.add(row.workerGroup);
+    }
+    return [...groups];
+  }
+
   async deleteRun(runId: string): Promise<void> {
     // Child rows first, then the run — checkpoints, signal waiters, attribute rows.
     await this.db.durableStepCheckpoint.deleteMany({ where: { runId } });
@@ -853,6 +886,12 @@ export class PrismaStateStore implements StateStore {
     if (query.updatedAfter !== undefined) {
       and.push({ updatedAt: { gte: new Date(query.updatedAfter) } });
     }
+    if (query.createdBefore !== undefined) {
+      and.push({ createdAt: { lte: new Date(query.createdBefore) } });
+    }
+    if (query.wakeBefore !== undefined) {
+      and.push({ wakeAt: { lte: BigInt(query.wakeBefore) } });
+    }
     if (query.namespaces) and.push(anyOf(query.namespaces.map((n) => ({ namespace: n }))));
     // Which library registered the workflow. Plain equality, so a run whose origin is NULL (created
     // before the column existed, or registered through a path the derivation could not classify)
@@ -1100,9 +1139,20 @@ export class PrismaStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
     const rows = await this.db.durableStepCheckpoint.findMany({
-      where: { runId, OR: prefixes.map((p) => ({ name: { startsWith: p } })) },
+      where: {
+        runId: { in: [...new Set(runIds)] },
+        OR: prefixes.map((p) => ({ name: { startsWith: p } })),
+      },
       orderBy: { seq: 'asc' },
     });
     // On some providers (SQLite) `startsWith` compiles to a `LIKE` that reads `_` and `%` as wildcards,
@@ -1189,37 +1239,51 @@ export class PrismaStateStore implements StateStore {
   }
 
   async putSignalWaiter(waiter: SignalWaiter): Promise<void> {
-    await this.db.durableSignalWaiter.upsert({
-      where: { token: waiter.token },
-      create: {
-        token: waiter.token,
-        runId: waiter.runId,
-        seq: waiter.seq,
-        parallelGroup: waiter.parallelGroup ?? null,
-      },
-      update: {
-        runId: waiter.runId,
-        seq: waiter.seq,
-        parallelGroup: waiter.parallelGroup ?? null,
-      },
-    });
+    const { token, runId, seq } = waiter;
+    const update = { runId, seq, parallelGroup: waiter.parallelGroup ?? null };
+    for (;;) {
+      try {
+        await this.db.durableSignalWaiter.upsert({
+          where: { token },
+          create: { token, ...update },
+          update,
+        });
+        return;
+      } catch (err) {
+        // Where Prisma has no native upsert (MySQL) it reads, then inserts: two runs starting to wait
+        // on one token at once both insert, and the loser finds the row the next time.
+        if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
+      }
+    }
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
-    const row = await this.db.durableSignalWaiter.findUnique({ where: { token } });
-    if (!row) return null;
-    await this.db.durableSignalWaiter.delete({ where: { token } });
-    return {
-      token: row.token,
-      runId: row.runId,
-      seq: row.seq,
-      parallelGroup: row.parallelGroup ?? undefined,
-    };
+    // The delete's affected count decides who took it, so two concurrent signals never both get the
+    // waiter. One that loses reads again: the row is gone, or another waiter's by now.
+    for (;;) {
+      const row = await this.db.durableSignalWaiter.findUnique({ where: { token } });
+      if (!row) return null;
+      const { count } = await this.db.durableSignalWaiter.deleteMany({
+        where: { token, runId: row.runId, seq: row.seq },
+      });
+      if (count !== 1) continue;
+      return {
+        token: row.token,
+        runId: row.runId,
+        seq: row.seq,
+        parallelGroup: row.parallelGroup ?? undefined,
+      };
+    }
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
+    const sqlite =
+      (this.db as unknown as { _activeProvider?: string })._activeProvider === 'sqlite';
+    const end = sqlite ? prefixEnd(prefix) : undefined;
     const rows = await this.db.durableSignalWaiter.findMany({
-      where: { token: { startsWith: prefix } },
+      where: {
+        token: { startsWith: prefix, ...(end !== undefined ? { gte: prefix, lt: end } : {}) },
+      },
     });
     // On some providers (SQLite) `startsWith` compiles to a `LIKE` that reads `_` and `%` as wildcards,
     // so it can match more than the prefix: keep only the exact matches.
@@ -1315,13 +1379,8 @@ export class PrismaStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const row = await this.db.durableBufferedSignal.findFirst({
-      where: { token },
-      orderBy: { id: 'asc' },
-    });
-    if (!row) return null;
-    await this.db.durableBufferedSignal.delete({ where: { id: row.id } });
-    return { payload: row.payload ?? undefined };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(
@@ -2087,6 +2146,17 @@ function liteJson(row: Record<string, unknown>): Record<string, unknown> {
     if (LITE_JSON_COLUMNS.has(key) && typeof value === 'string') out[key] = JSON.parse(value);
   }
   return out;
+}
+
+/**
+ * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined
+ * when its last character has no plain successor. SQLite's `LIKE` ignores ASCII case, so no index
+ * serves it: with this range next to it, the primary key does.
+ */
+function prefixEnd(prefix: string): string | undefined {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!(last < 0x7f)) return undefined;
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
 /** An aggregate read back: a Postgres array, or a JSON array (text, or parsed by the driver). */

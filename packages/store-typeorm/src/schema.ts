@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { ensurePgIndex } from './concurrent-index';
 import {
   BufferedEventEntity,
   BufferedSignalEntity,
@@ -584,6 +585,13 @@ export async function ensureTypeOrmDurableSchema(
         `${schedules} (${schCol('paused')}, ${schCol('nextFireAt')})`,
         'durable_schedules',
       ],
+      // `listRuns` pages newest first: a console's page reads its rows off this index instead of
+      // sorting every run that matches.
+      [
+        'durable_workflow_runs_created_at_idx',
+        `${runs} (${runsCol('createdAt')}, ${runsCol('id')})`,
+        'durable_workflow_runs',
+      ],
       // Tenancy: app-facing reads filter by the customer and page newest first.
       [
         'durable_workflow_runs_tenant_idx',
@@ -602,12 +610,34 @@ export async function ensureTypeOrmDurableSchema(
         'durable_run_attributes',
       ],
     ];
+    // Postgres: `listSignalWaiters(prefix)` runs each time a run settles, and only a
+    // `text_pattern_ops` index serves a prefix `LIKE` when the database's collation is not C.
+    if (isPg) {
+      indexes.push([
+        'durable_signal_waiters_token_prefix_idx',
+        `${waiters} (${waiterCol('token')} text_pattern_ops)`,
+        'durable_signal_waiters',
+      ]);
+    }
+    // Only the missing ones: on Postgres a `CREATE INDEX` that finds its index still waits for every
+    // open write to the table and blocks the next ones meanwhile.
+    const have = await existingIndexes(runner, { isSqlite, isMysql, schema });
     for (const [name, target, table] of indexes) {
+      if (have.has(`${table}.${name}`)) continue;
       try {
-        await runner.query(`CREATE INDEX ${q(name)} ON ${target}`);
+        if (isPg && !created.has(table)) {
+          const built = await ensurePgIndex((sql) => runner.query(sql), {
+            name,
+            schema,
+            statement: `CREATE INDEX IF NOT EXISTS ${q(name)} ON ${target}`,
+          });
+          if (!built) continue;
+        } else {
+          await runner.query(`CREATE INDEX ${q(name)} ON ${target}`);
+        }
         if (!created.has(table)) repairs.push(`created index ${name} on ${table}`);
       } catch {
-        /* index already exists */
+        /* best-effort: another instance created it meanwhile, or the next boot tries again */
       }
     }
     // Postgres: the owed-lifecycle listing (`tags LIKE '%"durable:lifecycle:pending"%'`, settled runs,
@@ -692,6 +722,26 @@ async function existingTables(
   return new Set(
     rows.map((r) => (r.name ?? r.TABLE_NAME) as string).filter((name) => names.includes(name)),
   );
+}
+
+/** The valid indexes on the durable tables, as `table.index`. */
+async function existingIndexes(
+  runner: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+  d: { isSqlite: boolean; isMysql: boolean; schema: string | undefined },
+): Promise<Set<string>> {
+  const params = d.schema === undefined ? undefined : [d.schema];
+  const sql = d.isSqlite
+    ? "SELECT tbl_name AS tbl, name AS idx FROM sqlite_master WHERE type = 'index'"
+    : d.isMysql
+      ? `SELECT DISTINCT table_name AS tbl, index_name AS idx FROM information_schema.statistics WHERE ${mysqlScope(d.schema)}`
+      : `SELECT t.relname AS tbl, c.relname AS idx FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+           JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE i.indisvalid AND n.nspname = ${d.schema === undefined ? 'current_schema()' : '$1'}`;
+  const rows = (await runner.query(sql, d.isSqlite ? undefined : params)) as Array<{
+    tbl: string;
+    idx: string;
+  }>;
+  return new Set(rows.map((r) => `${r.tbl}.${r.idx}`));
 }
 
 /** MySQL: `column → data_type` for `table` (empty when the table does not exist). */

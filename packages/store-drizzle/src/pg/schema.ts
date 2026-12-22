@@ -82,6 +82,9 @@ function buildDurablePgTables(table: typeof pgTable) {
       index('durable_runs_tags_gin_idx').using('gin', t.tags.op('jsonb_path_ops')),
       // Retention (`pruneTerminalRuns`) orders a status set by `updated_at`.
       index('durable_runs_status_updated_idx').on(t.status, t.updatedAt),
+      // `listRuns` pages newest first (`ORDER BY created_at DESC, id DESC`): a console's page reads
+      // its rows off this index instead of sorting every run that matches.
+      index('durable_workflow_runs_created_at_idx').on(t.createdAt, t.id),
     ],
   );
 
@@ -140,7 +143,15 @@ function buildDurablePgTables(table: typeof pgTable) {
       parallelGroup: text('parallel_group'),
     },
     // deleteRun / pruneTerminalRuns delete a run's waiters by run_id.
-    (t) => [index('durable_signal_waiters_run_id_idx').on(t.runId)],
+    // `listSignalWaiters(prefix)` runs each time a run settles: only a `text_pattern_ops` index
+    // serves a prefix `LIKE` when the database's collation is not C.
+    (t) => [
+      index('durable_signal_waiters_run_id_idx').on(t.runId),
+      index('durable_signal_waiters_token_prefix_idx').using(
+        'btree',
+        t.token.op('text_pattern_ops'),
+      ),
+    ],
   );
 
   const durableBufferedSignals = table(

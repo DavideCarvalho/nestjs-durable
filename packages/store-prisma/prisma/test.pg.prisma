@@ -68,6 +68,11 @@ model DurableWorkflowRun {
   @@index([namespace, status, createdAt], map: "durable_workflow_runs_namespace_status_idx")
   // App-facing reads with tenancy on: `tenant_id = ? ORDER BY created_at DESC`.
   @@index([tenantId, createdAt], map: "durable_workflow_runs_tenant_idx")
+  // `listRuns` pages newest first: a console's page reads its rows off this index instead of sorting
+  // every run that matches. Prisma Migrate builds it with a plain CREATE INDEX, which blocks writes to
+  // the table on Postgres while it runs: on a large table edit the migration to CREATE INDEX
+  // CONCURRENTLY, alone in its file.
+  @@index([createdAt, id], map: "durable_workflow_runs_created_at_idx")
   @@map("durable_workflow_runs")
 }
 
@@ -117,6 +122,7 @@ model DurableSignalWaiter {
   parallelGroup String? @map("parallel_group")
 
   @@index([runId], map: "durable_signal_waiters_run_id_idx")
+  @@index([token(ops: raw("text_pattern_ops"))], map: "durable_signal_waiters_token_prefix_idx")
   @@map("durable_signal_waiters")
 }
 

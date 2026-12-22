@@ -389,7 +389,7 @@ Options for `DurableModule.forRoot` / `forRootAsync`. The role (**operator** / *
 | `timerBatchSize` | `number` | `500` | Most due timers one timer-poll pass loads and drives, most overdue first. A non-finite or sub-1 value falls back to 500. Operator only. |
 | `eventBufferTtlMs` | `number` | keep until consumed | Retention for a buffered event no `waitForEvent` claims; pruned by the reconcile pass. Operator only. |
 | `blockedPollMs` | `number` | `5000` | How often a run parked `blocked` (no capable live worker) re-checks the fleet. Operator only. |
-| `trackStepStart` | `boolean` | `true` | Persist a `running` checkpoint when a local step starts; `false` halves checkpoint writes on hot paths. Operator only. |
+| `trackStepStart` | `boolean \| { afterMs: number }` | `true` | Persist a `running` checkpoint when a local step starts; `false` halves checkpoint writes on hot paths; `{ afterMs }` writes it only for a step still running after that long. Operator only. |
 | `deadLetterWorkflow` | `WorkflowRef` | none | Default DLQ target for workflows without their own. On a tenant, announced as the route of its workflows without their own, which the control plane starts on the tenant. |
 | `drive` | `boolean` | `true` | Whether this operator instance actively drives runs (poll/recover/resume/prune/consume). `false` = dashboard/dispatch-only. |
 | `shutdownTimeoutMs` | `number` | `10000` | Max ms to wait for in-flight runs on shutdown. Operator only. |

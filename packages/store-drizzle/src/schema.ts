@@ -92,6 +92,12 @@ export const workflowRuns = sqliteTable(
     // schema afterwards (`drizzle-kit generate` + `migrate`); an already-deployed one gets nothing
     // until it runs the CREATE INDEX spelled out on the column above.
     index('durable_workflow_runs_namespace_status_idx').on(t.namespace, t.status, t.createdAt),
+    // `listRuns` pages newest first: a console's page reads its rows off this index instead of
+    // sorting every run that matches. An existing database works without it, and gets it from:
+    //
+    //     CREATE INDEX IF NOT EXISTS durable_workflow_runs_created_at_idx
+    //       ON durable_workflow_runs (created_at, id);
+    index('durable_workflow_runs_created_at_idx').on(t.createdAt, t.id),
   ],
 );
 
