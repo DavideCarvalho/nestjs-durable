@@ -155,7 +155,11 @@ The two indexes add WAL on Postgres (drizzle): 10.4 → 11.0 kB per workflow of 
 - Rolling deploy: safe. No stored-format or wire change; the Python and Adonis workers are unaffected.
 - With `autoSchema`, drizzle/Postgres, TypeORM and MikroORM create the indexes at boot; on Postgres with
   `CREATE INDEX CONCURRENTLY`, one at a time, and a failure is a warning and tried again on the next boot.
-- Prisma: copy the new `@@index` lines from `prisma/schema.prisma` and migrate. drizzle on SQLite:
+- Prisma: add `@@index([createdAt, id], map: "durable_workflow_runs_created_at_idx")` to
+  `DurableWorkflowRun`, and on Postgres also
+  `@@index([token(ops: raw("text_pattern_ops"))], map: "durable_signal_waiters_token_prefix_idx")` to
+  `DurableSignalWaiter` (a comment in `prisma/schema.prisma`, since other providers reject it); then migrate.
+- drizzle on SQLite:
 
       CREATE INDEX IF NOT EXISTS durable_workflow_runs_created_at_idx ON durable_workflow_runs (created_at, id);
 

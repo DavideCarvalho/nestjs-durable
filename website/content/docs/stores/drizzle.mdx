@@ -153,6 +153,14 @@ CREATE INDEX IF NOT EXISTS durable_step_checkpoints_group_idx
 Without it everything still works. A fan's page then scans the run's rows in seq order instead of
 the fan's.
 
+**Another added index**: `durable_workflow_runs_created_at_idx`, for the newest-first run listing. Without
+it a console's page sorts every run that matches:
+
+```sql
+CREATE INDEX IF NOT EXISTS durable_workflow_runs_created_at_idx
+  ON durable_workflow_runs (created_at, id);
+```
+
 <Callout type="warn">
   **Tag filtering is a substring match, not a JSON containment check.** `tags` is stored as JSON
   text, so `listRuns({ tag })` compiles to `LIKE '%"tag"%'` against that column (quoted, so filtering
