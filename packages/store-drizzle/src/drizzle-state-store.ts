@@ -1477,14 +1477,13 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
+    // One statement, so two concurrent signals never both get the waiter.
     const rows = await this.db
-      .select()
-      .from(signalWaiters)
+      .delete(signalWaiters)
       .where(eq(signalWaiters.token, token))
-      .limit(1);
+      .returning();
     const row = rows[0];
     if (!row) return null;
-    await this.db.delete(signalWaiters).where(eq(signalWaiters.token, token));
     return {
       token: row.token,
       runId: row.runId,
@@ -1643,16 +1642,8 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const rows = await this.db
-      .select()
-      .from(bufferedSignals)
-      .where(eq(bufferedSignals.token, token))
-      .orderBy(asc(bufferedSignals.id))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    await this.db.delete(bufferedSignals).where(eq(bufferedSignals.id, row.id));
-    return { payload: row.payload ?? undefined };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(

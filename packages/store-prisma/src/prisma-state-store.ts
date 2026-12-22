@@ -1239,32 +1239,41 @@ export class PrismaStateStore implements StateStore {
   }
 
   async putSignalWaiter(waiter: SignalWaiter): Promise<void> {
-    await this.db.durableSignalWaiter.upsert({
-      where: { token: waiter.token },
-      create: {
-        token: waiter.token,
-        runId: waiter.runId,
-        seq: waiter.seq,
-        parallelGroup: waiter.parallelGroup ?? null,
-      },
-      update: {
-        runId: waiter.runId,
-        seq: waiter.seq,
-        parallelGroup: waiter.parallelGroup ?? null,
-      },
-    });
+    const { token, runId, seq } = waiter;
+    const update = { runId, seq, parallelGroup: waiter.parallelGroup ?? null };
+    for (;;) {
+      try {
+        await this.db.durableSignalWaiter.upsert({
+          where: { token },
+          create: { token, ...update },
+          update,
+        });
+        return;
+      } catch (err) {
+        // Where Prisma has no native upsert (MySQL) it reads, then inserts: two runs starting to wait
+        // on one token at once both insert, and the loser finds the row the next time.
+        if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
+      }
+    }
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
-    const row = await this.db.durableSignalWaiter.findUnique({ where: { token } });
-    if (!row) return null;
-    await this.db.durableSignalWaiter.delete({ where: { token } });
-    return {
-      token: row.token,
-      runId: row.runId,
-      seq: row.seq,
-      parallelGroup: row.parallelGroup ?? undefined,
-    };
+    // The delete's affected count decides who took it, so two concurrent signals never both get the
+    // waiter. One that loses reads again: the row is gone, or another waiter's by now.
+    for (;;) {
+      const row = await this.db.durableSignalWaiter.findUnique({ where: { token } });
+      if (!row) return null;
+      const { count } = await this.db.durableSignalWaiter.deleteMany({
+        where: { token, runId: row.runId, seq: row.seq },
+      });
+      if (count !== 1) continue;
+      return {
+        token: row.token,
+        runId: row.runId,
+        seq: row.seq,
+        parallelGroup: row.parallelGroup ?? undefined,
+      };
+    }
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
@@ -1370,13 +1379,8 @@ export class PrismaStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const row = await this.db.durableBufferedSignal.findFirst({
-      where: { token },
-      orderBy: { id: 'asc' },
-    });
-    if (!row) return null;
-    await this.db.durableBufferedSignal.delete({ where: { id: row.id } });
-    return { payload: row.payload ?? undefined };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(

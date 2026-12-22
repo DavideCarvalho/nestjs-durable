@@ -1543,17 +1543,21 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
-    const em = this.fork();
-    const entity = await em.findOne(SignalWaiterEntity, { token });
-    if (!entity) return null;
-    const waiter: SignalWaiter = {
-      token: entity.token,
-      runId: entity.runId,
-      seq: entity.seq,
-      parallelGroup: entity.parallelGroup ?? undefined,
-    };
-    await em.remove(entity).flush();
-    return waiter;
+    // The delete's affected count decides who took it, so two concurrent signals never both get the
+    // waiter. One that loses reads again: the row is gone, or another waiter's by now.
+    for (;;) {
+      const em = this.fork();
+      const e = await em.findOne(SignalWaiterEntity, { token });
+      if (!e) return null;
+      const { runId, seq } = e;
+      if ((await em.nativeDelete(SignalWaiterEntity, { token, runId, seq })) !== 1) continue;
+      return {
+        token: e.token,
+        runId: e.runId,
+        seq: e.seq,
+        parallelGroup: e.parallelGroup ?? undefined,
+      };
+    }
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
@@ -1652,12 +1656,8 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const em = this.fork();
-    const entity = await em.findOne(BufferedSignalEntity, { token }, { orderBy: { id: 'asc' } });
-    if (!entity) return null;
-    const payload = entity.payload ?? undefined;
-    await em.remove(entity).flush();
-    return { payload };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(

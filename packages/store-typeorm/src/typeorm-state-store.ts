@@ -1263,12 +1263,17 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async putSignalWaiter(waiter: SignalWaiter): Promise<void> {
-    await this.waiters().save({
-      token: waiter.token,
-      runId: waiter.runId,
-      seq: waiter.seq,
-      parallelGroup: waiter.parallelGroup ?? null,
-    });
+    // One upsert. `save` reads the row, then inserts or updates it in a transaction of its own: two
+    // runs starting to wait on one token at once both read none, and one of them failed.
+    await this.waiters().upsert(
+      {
+        token: waiter.token,
+        runId: waiter.runId,
+        seq: waiter.seq,
+        parallelGroup: waiter.parallelGroup ?? null,
+      },
+      ['token'],
+    );
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
@@ -1355,16 +1360,21 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async takeSignalWaiter(token: string): Promise<SignalWaiter | null> {
-    const e = await this.waiters().findOneBy({ token });
-    if (!e) return null;
-    const waiter: SignalWaiter = {
-      token: e.token,
-      runId: e.runId,
-      seq: e.seq,
-      parallelGroup: e.parallelGroup ?? undefined,
-    };
-    await this.waiters().delete({ token });
-    return waiter;
+    // The delete's affected count decides who took it, so two concurrent signals never both get the
+    // waiter. One that loses reads again: the row is gone, or another waiter's by now.
+    for (;;) {
+      const e = await this.waiters().findOneBy({ token });
+      if (!e) return null;
+      const { runId, seq } = e;
+      const deleted = await this.waiters().delete({ token, runId, seq });
+      if (deleted.affected !== 1) continue;
+      return {
+        token: e.token,
+        runId: e.runId,
+        seq: e.seq,
+        parallelGroup: e.parallelGroup ?? undefined,
+      };
+    }
   }
 
   async removeSignalWaiter(waiter: SignalWaiter): Promise<void> {
@@ -1378,10 +1388,8 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async takeBufferedSignal(token: string): Promise<{ payload: unknown } | null> {
-    const e = await this.buffered().findOne({ where: { token }, order: { id: 'ASC' } });
-    if (!e) return null;
-    await this.buffered().delete({ id: e.id });
-    return { payload: e.payload ?? undefined };
+    const taken = await this.takeOldestBufferedSignal([token]);
+    return taken && { payload: taken.payload };
   }
 
   async takeOldestBufferedSignal(

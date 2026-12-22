@@ -3575,6 +3575,68 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
       expect(await store.takeBufferedSignal('a_')).toEqual({ payload: { n: 5 } });
     });
 
+    t('two concurrent takers of one waiter: exactly one gets it', async () => {
+      for (let i = 0; i < 20; i += 1) {
+        const waiter = { token: `w-${i}`, runId: `r-${i}`, seq: i };
+        await store.putSignalWaiter(waiter);
+        const taken = await Promise.all([
+          store.takeSignalWaiter(waiter.token),
+          peerStore.takeSignalWaiter(waiter.token),
+          store.takeSignalWaiter(waiter.token),
+        ]);
+        expect(taken.filter((w) => w !== null)).toEqual([expect.objectContaining(waiter)]);
+        expect(await store.takeSignalWaiter(waiter.token)).toBeNull();
+      }
+    });
+
+    t(
+      'two runs starting to wait on one token at once both write, and one waiter stays',
+      async () => {
+        for (let i = 0; i < 20; i += 1) {
+          const token = `same-${i}`;
+          await Promise.all([
+            store.putSignalWaiter({ token, runId: 'a', seq: 1 }),
+            peerStore.putSignalWaiter({ token, runId: 'b', seq: 2 }),
+          ]);
+          expect(await store.listSignalWaiters(token)).toHaveLength(1);
+          await store.takeSignalWaiter(token);
+        }
+      },
+    );
+
+    t('never hands one buffered signal to two concurrent takers of its token', async () => {
+      for (let i = 0; i < 6; i += 1) await store.bufferSignal('one', i);
+      const taken = await Promise.all(
+        Array.from({ length: 10 }, (_, i) => (i % 2 ? store : peerStore).takeBufferedSignal('one')),
+      );
+      expect(taken.flatMap((t) => (t ? [t.payload as number] : [])).sort()).toEqual([
+        0, 1, 2, 3, 4, 5,
+      ]);
+    });
+
+    t('two instances signalling one token at once lose neither payload', async () => {
+      const engines = [store, peerStore].map((own, i) => {
+        const engine = new WorkflowEngine({ store: own, instanceId: `signaller-${i}` });
+        engine.register('two-signals', '1', async (ctx) => [
+          await ctx.waitForSignal<number>(`both:${ctx.runId}`),
+          await ctx.waitForSignal<number>(`both:${ctx.runId}`),
+        ]);
+        return engine;
+      });
+      const [a, b] = engines as [WorkflowEngine, WorkflowEngine];
+      for (let i = 0; i < 5; i += 1) {
+        const id = `two-${i}`;
+        await a.start('two-signals', {}, id);
+        await expect.poll(async () => (await store.getRun(id))?.status).toBe('suspended');
+        await Promise.all([a.signal(`both:${id}`, 1), b.signal(`both:${id}`, 2)]);
+        await expect
+          .poll(async () => (await store.getRun(id))?.status, { timeout: 15_000 })
+          .toBe('completed');
+        const got = (await store.getRun(id))?.output as number[];
+        expect([...got].sort()).toEqual([1, 2]);
+      }
+    });
+
     t('never hands one buffered signal to two concurrent takers among tokens', async () => {
       const take = store.takeOldestBufferedSignal?.bind(store);
       const peerTake = peerStore.takeOldestBufferedSignal?.bind(peerStore);
