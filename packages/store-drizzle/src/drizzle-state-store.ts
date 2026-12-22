@@ -327,21 +327,32 @@ export class DrizzleStateStore implements StateStore {
     return rows.map((r) => r.id);
   }
 
-  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  /**
+   * The distinct groups the unfinished runs' pending dispatched steps wait on. Two reads, not a join:
+   * the planner may take a join as a scan of every checkpoint the store ever kept.
+   */
   async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
     if (statuses.length === 0) return [];
-    const rows = await this.db
-      .selectDistinct({ group: stepCheckpoints.workerGroup })
+    const runs = await this.db
+      .select({ id: workflowRuns.id })
       .from(workflowRuns)
-      .innerJoin(stepCheckpoints, eq(stepCheckpoints.runId, workflowRuns.id))
-      .where(
-        and(
-          inArray(workflowRuns.status, statuses),
-          eq(stepCheckpoints.kind, 'remote'),
-          eq(stepCheckpoints.status, 'pending'),
-        ),
-      );
-    return rows.map((row) => row.group).filter((group): group is string => !!group);
+      .where(inArray(workflowRuns.status, statuses));
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.db
+        .selectDistinct({ group: stepCheckpoints.workerGroup })
+        .from(stepCheckpoints)
+        .where(
+          and(
+            inArray(stepCheckpoints.runId, runIds),
+            eq(stepCheckpoints.kind, 'remote'),
+            eq(stepCheckpoints.status, 'pending'),
+          ),
+        );
+      for (const row of rows) if (row.group) groups.add(row.group);
+    }
+    return [...groups];
   }
 
   async deleteRun(runId: string): Promise<void> {
@@ -2130,6 +2141,9 @@ function decideIfPending(
   }
   return { wrote, writes: [...writes.values()] };
 }
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
 
 /**
  * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined

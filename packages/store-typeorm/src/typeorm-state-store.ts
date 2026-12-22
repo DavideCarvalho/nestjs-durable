@@ -424,17 +424,27 @@ export class TypeOrmStateStore implements StateStore {
     return rows.map((r) => r.id);
   }
 
-  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  /**
+   * The distinct groups the unfinished runs' pending dispatched steps wait on. Two reads, not a join:
+   * the planner may take a join as a scan of every checkpoint the store ever kept.
+   */
   async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
     if (statuses.length === 0) return [];
-    const rows = await this.runs()
-      .createQueryBuilder('r')
-      .innerJoin(StepCheckpointEntity, 'cp', 'cp.runId = r.id')
-      .select('DISTINCT cp.workerGroup', 'grp')
-      .where('r.status IN (:...statuses)', { statuses })
-      .andWhere("cp.kind = 'remote' AND cp.status = 'pending'")
-      .getRawMany<{ grp: string | null }>();
-    return rows.map((row) => row.grp).filter((group): group is string => !!group);
+    const runs = await this.runs().find({
+      select: { id: true },
+      where: { status: In(statuses) },
+    });
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.checkpoints()
+        .createQueryBuilder('cp')
+        .select('DISTINCT cp.workerGroup', 'group')
+        .where({ runId: In(runIds), kind: 'remote', status: 'pending' })
+        .getRawMany<{ group: string | null }>();
+      for (const row of rows) if (row.group) groups.add(row.group);
+    }
+    return [...groups];
   }
 
   async deleteRun(runId: string): Promise<void> {
@@ -1796,6 +1806,9 @@ async function updateIfPending(
     .execute();
   return (result.affected ?? 0) > 0;
 }
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
 
 /**
  * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined

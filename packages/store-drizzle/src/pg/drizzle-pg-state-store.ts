@@ -497,23 +497,27 @@ export class DrizzlePgStateStore implements StateStore {
     return rows.map((r) => r.id);
   }
 
-  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  /**
+   * The distinct groups the unfinished runs' pending dispatched steps wait on. Two reads, not a join:
+   * the planner may take a join as a scan of every checkpoint the store ever kept.
+   */
   async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
     if (statuses.length === 0) return [];
     const { stepCheckpoints: cp, workflowRuns: r } = this.t;
-    const rows = await this.db
-      .selectDistinct({ group: cp.workerGroup })
+    const runs = await this.db
+      .select({ id: r.id })
       .from(r)
-      .innerJoin(cp, eq(cp.runId, r.id))
-      .where(
-        and(
-          inArray(r.status, statuses),
-          eq(cp.kind, 'remote'),
-          eq(cp.status, 'pending'),
-          this.scope(),
-        ),
-      );
-    return rows.map((row) => row.group).filter((group): group is string => !!group);
+      .where(and(inArray(r.status, statuses), this.scope()));
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await this.db
+        .selectDistinct({ group: cp.workerGroup })
+        .from(cp)
+        .where(and(inArray(cp.runId, runIds), eq(cp.kind, 'remote'), eq(cp.status, 'pending')));
+      for (const row of rows) if (row.group) groups.add(row.group);
+    }
+    return [...groups];
   }
 
   async deleteRun(runId: string): Promise<void> {
@@ -1796,6 +1800,9 @@ export class DrizzlePgStateStore implements StateStore {
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
 
 /** Rows per `UPDATE … FROM (VALUES …)`: 17 parameters each, well under Postgres's 65535. */
 const CHECKPOINT_BATCH_ROWS = 500;
