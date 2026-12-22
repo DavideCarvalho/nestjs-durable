@@ -1036,6 +1036,12 @@ custom store that omits any of them keeps working; the engine falls back to the 
 store for a database without `RETURNING` can build `settleResultsIfPending` for batches on its own
 batched calls with `settleResultsWithPlainCalls` from the core package.
 
+Three more keep the poll, the workers view and a purge from reading one run at a time: which of a set
+of runs finished (`listFinishedRunIds`), the groups unfinished runs wait on (`listPendingStepGroups`),
+and the child edges of several runs (`listCheckpointsByNamePrefixOfRuns`). The poll also passes
+`createdBefore` and `wakeBefore` to `listRuns`, so a store returns only the runs that are due; one that
+ignores them is still correct, since the engine checks what comes back.
+
 A turn's own completed, failed or suspended write also lets go of the run's lease: the engine puts
 `lockedBy: undefined, lockedUntil: undefined` in the `updateRunIf` patch instead of calling
 `releaseRunLock` after it. A custom store must clear those columns when a patch carries them (the
