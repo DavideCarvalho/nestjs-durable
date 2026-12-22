@@ -179,6 +179,10 @@ either way — the live event stream always sees the start; the flag only gates 
 write. Set it to `false` on hot paths with many short steps to halve their checkpoint writes, at the
 cost of reload-survivable in-flight visibility.
 
+`trackStepStart: { afterMs: 1000 }` is in between: a step that finishes within a second writes only its
+result, and one still running after it gets its `running` checkpoint then. The checkpoint is never
+written over a step's result.
+
 ## Fan-out (parallel steps)
 
 Run steps concurrently with `Promise.all` — checkpoints stay deterministic because each step's

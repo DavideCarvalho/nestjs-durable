@@ -1031,6 +1031,36 @@ const RECOVERY_BATCH = 500;
 /** {@link WorkflowEngine.sweepRunWaits}: how many waited-on runs one status read covers. */
 const RUN_WAIT_BATCH = 500;
 
+/** `trackStepStart` as the engine uses it: a delay no timer can take (NaN, negative) is refused. */
+function stepStartTracking(
+  option: boolean | { afterMs: number } | undefined,
+): boolean | { afterMs: number } {
+  if (typeof option !== 'object') return option ?? true;
+  if (!(option.afterMs >= 0)) {
+    throw new Error(`trackStepStart.afterMs must be a number of milliseconds >= 0`);
+  }
+  // Node runs a longer timer after 1 ms instead.
+  return { afterMs: Math.min(option.afterMs, 2 ** 31 - 1) };
+}
+
+/** The placeholder a local step's body shows while it runs, overwritten by its outcome. */
+function runningCheckpoint(step: StepRecord): StepCheckpoint {
+  return stepCheckpoint({
+    runId: step.runId,
+    seq: step.seq,
+    name: step.name,
+    kind: step.kind,
+    status: 'running',
+    input: step.input,
+    events: step.events,
+    attempts: step.attempts,
+    workerGroup: step.workerGroup,
+    enqueuedAt: step.enqueuedAt,
+    startedAt: step.startedAt,
+    finishedAt: step.startedAt, // until the body settles
+  });
+}
+
 /** {@link WorkflowEngine.purgeRuns}: how many runs one read of children covers. */
 const SUBTREE_READ_BATCH = 500;
 
@@ -1322,9 +1352,11 @@ export interface WorkflowEngineDeps {
    * completes. The `step.started` lifecycle event is emitted either way (the live SSE view always
    * sees the start); this flag only controls the extra checkpoint write. Default `true`. Set
    * `false` on hot paths with many short local steps to halve their checkpoint writes — you keep
-   * the live event but lose reload-survivable in-flight visibility.
+   * the live event but lose reload-survivable in-flight visibility. `{ afterMs }` is in between: only
+   * a step still running after that long is checkpointed `running`, so short steps cost one write and
+   * a long one still shows.
    */
-  trackStepStart?: boolean | undefined;
+  trackStepStart?: boolean | { afterMs: number } | undefined;
   /**
    * Where a freshly-`start`ed run executes (see {@link RunDispatcher}). By default the run executes
    * on this instance asynchronously, so `start` returns without blocking; once the engine consumes a
@@ -1487,7 +1519,7 @@ export class WorkflowEngine {
   private readonly tenancy: EngineTenancy | undefined;
   private readonly compensationRetries: number;
   /** Persist a `running` checkpoint at the start of a local step body (see {@link WorkflowEngineDeps.trackStepStart}). */
-  private readonly trackStepStart: boolean;
+  private readonly trackStepStart: boolean | { afterMs: number };
   /** Where a freshly-started run executes — in-process by default (see {@link RunDispatcher}). */
   private readonly runDispatcher: RunDispatcher;
 
@@ -1747,7 +1779,7 @@ export class WorkflowEngine {
     this.rehydrate = deps.rehydrate ?? ((_carrier, fn) => fn());
     this.tenancy = deps.tenancy;
     this.compensationRetries = Math.max(1, deps.compensationRetries ?? 1);
-    this.trackStepStart = deps.trackStepStart ?? true;
+    this.trackStepStart = stepStartTracking(deps.trackStepStart);
     // Default: execute the run on this instance, asynchronously, so `start` never blocks on the body.
     // A failed pickup is swallowed here (the run stays `pending` for a `runPending` poll to retry);
     // run failures themselves are handled inside `execute` and surfaced as the run's `failed` state.
@@ -8184,31 +8216,15 @@ export class WorkflowEngine {
   }
 
   /**
-   * Announce a local step's body has begun and (when `trackStepStart`) checkpoint it as `running`,
+   * Announce a local step's body has begun and (as `trackStepStart` says) checkpoint it as `running`,
    * so it's visible in flight rather than appearing only on completion. The checkpoint is a
    * placeholder overwritten by {@link completeStep}/{@link failStep}; it never short-circuits replay
    * (only `completed` does), so a crash mid-body just re-runs the step. The `step.started` event
    * fires regardless — the live SSE view sees the start even with persistence off.
    */
   private async startStep(step: StepRecord): Promise<void> {
-    if (this.trackStepStart) {
-      await this.store.saveCheckpoint(
-        stepCheckpoint({
-          runId: step.runId,
-          seq: step.seq,
-          name: step.name,
-          kind: step.kind,
-          status: 'running',
-          input: step.input,
-          events: step.events,
-          attempts: step.attempts,
-          workerGroup: step.workerGroup,
-          enqueuedAt: step.enqueuedAt,
-          startedAt: step.startedAt,
-          finishedAt: step.startedAt, // placeholder until the body settles
-        }),
-      );
-    }
+    if (this.trackStepStart === true) await this.store.saveCheckpoint(runningCheckpoint(step));
+    else if (this.trackStepStart !== false) this.markStartLater(step, this.trackStepStart.afterMs);
     this.emit({
       type: 'step.started',
       runId: step.runId,
@@ -8218,8 +8234,52 @@ export class WorkflowEngine {
     });
   }
 
+  /** Local steps whose `running` checkpoint is not written yet, or is being written, by `runId#seq`. */
+  private readonly lateStarts = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; writing?: Promise<unknown> }
+  >();
+
+  /**
+   * Checkpoint a local step `running` once its body has run for `afterMs` (`trackStepStart:
+   * { afterMs }`). Never over a row that is there: this instance may have lost the run's lease since
+   * the body began (a long pause), and the step may be `completed` by its new owner. A failed write is
+   * only a step not shown in flight.
+   */
+  private markStartLater(step: StepRecord, afterMs: number): void {
+    const key = `${step.runId}#${step.seq}`;
+    const entry: { timer: ReturnType<typeof setTimeout>; writing?: Promise<unknown> } = {
+      timer: setTimeout(() => {
+        entry.writing = this.insertRunning(step).catch(() => undefined);
+      }, afterMs),
+    };
+    entry.timer.unref?.();
+    this.lateStarts.set(key, entry);
+  }
+
+  private async insertRunning(step: StepRecord): Promise<void> {
+    if (this.isFenced(step.runId)) return;
+    const checkpoint = runningCheckpoint(step);
+    if (this.store.insertCheckpointIfAbsent) {
+      await this.store.insertCheckpointIfAbsent(checkpoint);
+    } else if (!(await this.store.getCheckpoint(step.runId, step.seq))) {
+      await this.store.saveCheckpoint(checkpoint);
+    }
+  }
+
+  /** The step settled: no `running` checkpoint may be written after its outcome. */
+  private async endLateStart(step: StepRecord): Promise<void> {
+    const key = `${step.runId}#${step.seq}`;
+    const late = this.lateStarts.get(key);
+    if (!late) return;
+    this.lateStarts.delete(key);
+    clearTimeout(late.timer);
+    await late.writing;
+  }
+
   /** Checkpoint a finished step and announce it — the two things that must always happen together. */
   private async completeStep(step: StepRecord & { output: unknown }): Promise<void> {
+    await this.endLateStart(step);
     await this.store.saveCheckpoint(
       stepCheckpoint({
         runId: step.runId,
@@ -8251,6 +8311,7 @@ export class WorkflowEngine {
 
   /** Checkpoint a step that failed terminally, so the failure point is visible (not just the run). */
   private async failStep(step: StepRecord & { error: StepError }): Promise<void> {
+    await this.endLateStart(step);
     await this.store.saveCheckpoint(
       stepCheckpoint({
         runId: step.runId,

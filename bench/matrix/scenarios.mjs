@@ -17,7 +17,7 @@
 //
 // Env: BENCH_STORE, BENCH_DB, BENCH_ROOT (see `_stores.mjs`), BENCH_WF (runs, default 300),
 // BENCH_STARTERS (concurrent starters, 16), BENCH_POOL (10), BENCH_SQL_LOG=1 (Postgres: the
-// statements by text, from pg_stat_statements).
+// statements by text, from pg_stat_statements), BENCH_STEP_START_MS (`trackStepStart: { afterMs }`).
 import { createRequire } from 'node:module';
 import { percentiles, processMeter } from './_metrics.mjs';
 import {
@@ -111,6 +111,9 @@ async function boot({ idle = false } = {}) {
     store,
     transport,
     reconcileMs: 60_000,
+    ...(process.env.BENCH_STEP_START_MS
+      ? { trackStepStart: { afterMs: Number(process.env.BENCH_STEP_START_MS) } }
+      : {}),
     ...(idle ? { runDispatcher: { dispatch: () => undefined } } : {}),
   });
   engine.register('leaf', '1', async (ctx, n) => ctx.localStep('leaf', async () => n + 1));
