@@ -72,7 +72,28 @@ evidence here; they are exact, and do not depend on the load of the machine.
 \* Prisma's schema comes from this checkout in both builds, so its base already has the new index; the
 listing gains there what the other stores show, once the index is migrated.
 
-<!-- wall-clock -->
+### Wall-clock time per call, ms
+
+Base → branch, median [min–max] of 5 interleaved rounds under the machine's bench lock, each round the
+median of three calls.
+
+| operation | drizzle/Postgres | TypeORM/MySQL |
+| --- | --- | --- |
+| `resumeDueTimers` | 14.2 [11.5–21] → 2.2 [1.5–2.8] | 16.8 [12.7–22.6] → 0.8 [0.7–1] |
+| `sweepTimeouts` | 63.7 [58–68.5] → 2.7 [1.7–3.8] | 59.4 [51.4–72.3] → 14.3 [13.5–16.6] |
+| `sweepRunWaits` | 116.9 [84–215.2] → 5.7 [3.7–8.8] | 155.4 [144.6–186.2] → 5.4 [4.6–8.5] |
+| `nextDueAt` | 13.8 [9–14.7] → 2.4 [1.4–2.8] | 9.9 [9.5–11.1] → 0.8 [0.5–1.5] |
+| newest 50 runs | 16.7 [14.8–18] → 1.4 [1.2–2.5] | 307.9 [285.8–396.9] → 0.8 [0.7–0.9] |
+| newest 50 completed | 15.4 [14.4–19.1] → 4.9 [2.8–5.9] | 242.1 [216.4–262.7] → 16.3 [14.9–20.6] |
+| `workerHealth` | 1915.3 [1705.6–2588.3] → 54 [34.5–60] | 1438.5 [1067.8–1746.7] → 50 [46.8–85.2] |
+| `purgeRuns`, 500 runs | 370.9 [317.9–440.5] → 35.4 [31.7–49.2] | 376.5 [300.6–500.6] → 129.2 [106.4–152.6] |
+| `runFacets` | 13.8 [9.6–14.3] → 15.2 [12.9–21.6] | 154.6 [134.6–203.8] → 215.1 [168.7–235.8] |
+| retention by age, 500 runs | 17 [14.8–19.9] → 21.3 [17.4–41.8] | 372 [101.9–441] → 293.5 [251.1–427.6] |
+| the same, all finished statuses | 31 [26.2–46.1] → 33.7 [31.9–41.1] | 275.9 [67.6–354] → 332.9 [213.6–371.1] |
+| retention by count, 500 runs | 34.9 [33.6–51.1] → 42.7 [40.2–72.6] | 174.5 [158.8–266.1] → 218.8 [175.3–399.4] |
+
+The last four rows are not improvements. `runFacets` on MySQL and most retention passes have a slower median
+with overlapping ranges; deleting a run now also removes an entry from the new index.
 
 ### Boot on a current schema while a transaction holds writes on the runs table
 
