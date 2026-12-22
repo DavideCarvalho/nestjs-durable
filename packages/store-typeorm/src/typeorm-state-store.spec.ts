@@ -89,7 +89,7 @@ describe('TypeOrmStateStore', () => {
     )) as Array<{ name: string }>;
     const names = indexes.map((i) => i.name);
     expect(names).toContain('durable_runs_status_idx'); // timer poller / recovery
-    expect(names).toContain('durable_runs_workflow_status_idx'); // dashboard listRuns
+    expect(names).toContain('durable_runs_workflow_status_created_idx'); // dashboard listRuns
     const checkpointIndexes = (await dataSource.query(
       `PRAGMA index_info("durable_step_checkpoints_group_idx")`,
     )) as Array<{ name: string }>;

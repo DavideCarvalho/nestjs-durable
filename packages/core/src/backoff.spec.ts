@@ -5,7 +5,7 @@ import { InMemoryStateStore } from './testing/in-memory-state-store';
 describe('WorkflowEngine — retry backoff', () => {
   it('waits the configured exponential backoff between attempts', async () => {
     const store = new InMemoryStateStore();
-    const engine = new WorkflowEngine({ store });
+    const engine = new WorkflowEngine({ store, trackStepStart: true });
 
     const delays: number[] = [];
     const realSetTimeout = globalThis.setTimeout;
@@ -39,7 +39,7 @@ describe('WorkflowEngine — retry backoff', () => {
 
   it('does not wait when no backoff is configured', async () => {
     const store = new InMemoryStateStore();
-    const engine = new WorkflowEngine({ store });
+    const engine = new WorkflowEngine({ store, trackStepStart: true });
     const delays: number[] = [];
     const realSetTimeout = globalThis.setTimeout;
     vi.stubGlobal('setTimeout', ((fn: () => void, ms?: number) => {

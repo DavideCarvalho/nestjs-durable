@@ -9,7 +9,7 @@ import { InMemoryStateStore } from './testing/in-memory-state-store';
 describe('WorkflowEngine — local step start visibility', () => {
   it('persists a `running` checkpoint and emits `step.started` while the body is in flight', async () => {
     const store = new InMemoryStateStore();
-    const engine = new WorkflowEngine({ store });
+    const engine = new WorkflowEngine({ store, trackStepStart: true });
 
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -77,6 +77,24 @@ describe('WorkflowEngine — local step start visibility', () => {
     await engine.waitForRun('run1');
 
     expect((await store.getCheckpoint('run1', 0))?.status).toBe('completed');
+  });
+
+  it('by default writes `running` only for a step still running after a second', async () => {
+    const store = new InMemoryStateStore();
+    const statuses: string[] = [];
+    const save = store.saveCheckpoint.bind(store);
+    store.saveCheckpoint = async (cp) => {
+      statuses.push(cp.status);
+      return save(cp);
+    };
+    const engine = new WorkflowEngine({ store });
+    engine.register('wf', '1', async (ctx) => {
+      await ctx.localStep('fast', async () => 1);
+      await ctx.localStep('slow', () => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    });
+    await engine.start('wf', {}, 'run1');
+    await engine.waitForRun('run1');
+    expect(statuses).toEqual(['completed', 'running', 'completed']);
   });
 
   describe('trackStepStart: { afterMs }', () => {

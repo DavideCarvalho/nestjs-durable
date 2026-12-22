@@ -1031,11 +1031,15 @@ const RECOVERY_BATCH = 500;
 /** {@link WorkflowEngine.sweepRunWaits}: how many waited-on runs one status read covers. */
 const RUN_WAIT_BATCH = 500;
 
+/** Default `trackStepStart`: a local step still running after this long is checkpointed `running`. */
+const DEFAULT_STEP_START_AFTER_MS = 1_000;
+
 /** `trackStepStart` as the engine uses it: a delay no timer can take (NaN, negative) is refused. */
 function stepStartTracking(
   option: boolean | { afterMs: number } | undefined,
 ): boolean | { afterMs: number } {
-  if (typeof option !== 'object') return option ?? true;
+  if (option === undefined) return { afterMs: DEFAULT_STEP_START_AFTER_MS };
+  if (typeof option === 'boolean') return option;
   if (!(option.afterMs >= 0)) {
     throw new Error(`trackStepStart.afterMs must be a number of milliseconds >= 0`);
   }
@@ -1350,11 +1354,9 @@ export interface WorkflowEngineDeps {
    * Persist a `running` checkpoint when a local step's body begins, so an in-flight step shows up
    * in the dashboard (and a fresh page load / REST query) the moment it starts — not only once it
    * completes. The `step.started` lifecycle event is emitted either way (the live SSE view always
-   * sees the start); this flag only controls the extra checkpoint write. Default `true`. Set
-   * `false` on hot paths with many short local steps to halve their checkpoint writes — you keep
-   * the live event but lose reload-survivable in-flight visibility. `{ afterMs }` is in between: only
-   * a step still running after that long is checkpointed `running`, so short steps cost one write and
-   * a long one still shows.
+   * sees the start); this only controls the extra checkpoint write. Default `{ afterMs: 1000 }`: only
+   * a step still running after a second is checkpointed `running`, so short steps cost one write and a
+   * long one still shows. `true` checkpoints every step as its body begins; `false` none.
    */
   trackStepStart?: boolean | { afterMs: number } | undefined;
   /**

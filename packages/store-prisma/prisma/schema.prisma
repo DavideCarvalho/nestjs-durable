@@ -57,7 +57,7 @@ model DurableWorkflowRun {
   attributes      DurableRunAttribute[]
 
   @@index([status, wakeAt])
-  @@index([workflow, status])
+  @@index([workflow, status, createdAt], map: "durable_workflow_runs_workflow_status_created_idx")
   // The tenant-scoped poll. `listPendingRuns`/`listIncompleteRuns`/`listDueTimers` all run
   // `namespace = ? AND status ...` on every tick, and the pending scan then orders by `created_at`
   // (FIFO) — hence the three columns in that order. `origin` gets no index for the mirror-image

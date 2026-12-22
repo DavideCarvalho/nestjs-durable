@@ -64,7 +64,7 @@ model DurableWorkflowRun {
   attributes      DurableRunAttribute[]
 
   @@index([status, wakeAt])
-  @@index([workflow, status])
+  @@index([workflow, status, createdAt], map: "durable_workflow_runs_workflow_status_created_idx")
   @@index([namespace, status, createdAt], map: "durable_workflow_runs_namespace_status_idx")
   // App-facing reads with tenancy on: `tenant_id = ? ORDER BY created_at DESC`.
   @@index([tenantId, createdAt], map: "durable_workflow_runs_tenant_idx")

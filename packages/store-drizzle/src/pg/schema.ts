@@ -71,8 +71,9 @@ function buildDurablePgTables(table: typeof pgTable) {
       index('durable_workflow_runs_tenant_idx').on(t.tenantId, t.createdAt),
       // Timer poller (`listDueTimers`) + recovery (`listIncompleteRuns`). Same name as the TypeORM DDL.
       index('durable_runs_status_idx').on(t.status, t.wakeAt),
-      // Dashboard `listRuns({ workflow, status })` and the singleton gate's per-workflow scans.
-      index('durable_runs_workflow_status_idx').on(t.workflow, t.status),
+      // Dashboard `listRuns({ workflow, status })`, the singleton gate's per-workflow scans, and the
+      // execution-timeout sweep (`created_at <= $n` within a workflow's in-flight statuses).
+      index('durable_runs_workflow_status_created_idx').on(t.workflow, t.status, t.createdAt),
       // Every namespaced poll tick: `namespace = $1 AND status = $2 ORDER BY created_at` (FIFO pick-up).
       // Name matches the MikroORM adapter + the SQLite drizzle schema so a store swap keeps the index.
       index('durable_workflow_runs_namespace_status_idx').on(t.namespace, t.status, t.createdAt),

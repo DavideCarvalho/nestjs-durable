@@ -85,6 +85,6 @@ describe.each(['forRoot', 'forRootAsync'] as const)('DurableModule.%s engine opt
     expect(internals.reconcileMs).toBe(300_000);
     expect(internals.eventBufferTtlMs).toBeUndefined();
     expect(internals.blockedPollMs).toBe(5_000);
-    expect(internals.trackStepStart).toBe(true);
+    expect(internals.trackStepStart).toEqual({ afterMs: 1_000 });
   });
 });

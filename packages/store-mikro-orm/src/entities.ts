@@ -246,7 +246,10 @@ export function durableEntities(
     // the per-workflow timeout sweep. Without them every poll is a full scan of a table that only grows.
     indexes: [
       { name: 'durable_workflow_runs_status_wake_at_idx', properties: ['status', 'wakeAt'] },
-      { name: 'durable_workflow_runs_workflow_status_idx', properties: ['workflow', 'status'] },
+      {
+        name: 'durable_workflow_runs_workflow_status_created_idx',
+        properties: ['workflow', 'status', 'createdAt'],
+      },
       {
         name: 'durable_workflow_runs_namespace_status_idx',
         properties: ['namespace', 'status', 'createdAt'],

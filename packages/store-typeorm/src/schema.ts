@@ -531,8 +531,8 @@ export async function ensureTypeOrmDurableSchema(
         'durable_workflow_runs',
       ],
       [
-        'durable_runs_workflow_status_idx',
-        `${runs} (${runsCol('workflow')}, ${runsCol('status')})`,
+        'durable_runs_workflow_status_created_idx',
+        `${runs} (${runsCol('workflow')}, ${runsCol('status')}, ${runsCol('createdAt')})`,
         'durable_workflow_runs',
       ],
       // namespace/status/createdAt: every poll tick of a namespaced worker filters on `namespace`
