@@ -1354,7 +1354,9 @@ export interface WorkflowEngineDeps {
    * `false` on hot paths with many short local steps to halve their checkpoint writes — you keep
    * the live event but lose reload-survivable in-flight visibility. `{ afterMs }` is in between: only
    * a step still running after that long is checkpointed `running`, so short steps cost one write and
-   * a long one still shows.
+   * a long one still shows. It needs a store with {@link StateStore.insertCheckpointIfAbsent} (the
+   * bundled SQL stores on Postgres, MySQL and SQLite); without it only `step.started` shows the start.
+   * A step retried after it failed is checkpointed `running` at once.
    */
   trackStepStart?: boolean | { afterMs: number } | undefined;
   /**
@@ -8222,8 +8224,11 @@ export class WorkflowEngine {
    * (only `completed` does), so a crash mid-body just re-runs the step. The `step.started` event
    * fires regardless — the live SSE view sees the start even with persistence off.
    */
-  private async startStep(step: StepRecord): Promise<void> {
-    if (this.trackStepStart === true) await this.store.saveCheckpoint(runningCheckpoint(step));
+  private async startStep(step: StepRecord, previous?: StepCheckpoint['status']): Promise<void> {
+    // A step retried after it failed: its `failed` row is replaced now, as with `true`, since the late
+    // marker never writes over a row.
+    if (this.trackStepStart === true || (this.trackStepStart !== false && previous === 'failed'))
+      await this.store.saveCheckpoint(runningCheckpoint(step));
     else if (this.trackStepStart !== false) this.markStartLater(step, this.trackStepStart.afterMs);
     this.emit({
       type: 'step.started',
@@ -8243,10 +8248,13 @@ export class WorkflowEngine {
   /**
    * Checkpoint a local step `running` once its body has run for `afterMs` (`trackStepStart:
    * { afterMs }`). Never over a row that is there: this instance may have lost the run's lease since
-   * the body began (a long pause), and the step may be `completed` by its new owner. A failed write is
-   * only a step not shown in flight.
+   * the body began (a long pause), and the step may be `completed` by its new owner. Only the store can
+   * decide that in one operation, so on a store without {@link StateStore.insertCheckpointIfAbsent}
+   * there is no late marker: a read first would leave a window in which the marker replaces a result,
+   * and a replay runs the body again. A failed write is only a step not shown in flight.
    */
   private markStartLater(step: StepRecord, afterMs: number): void {
+    if (!this.store.insertCheckpointIfAbsent) return;
     const key = `${step.runId}#${step.seq}`;
     const entry: { timer: ReturnType<typeof setTimeout>; writing?: Promise<unknown> } = {
       timer: setTimeout(() => {
@@ -8259,12 +8267,7 @@ export class WorkflowEngine {
 
   private async insertRunning(step: StepRecord): Promise<void> {
     if (this.isFenced(step.runId)) return;
-    const checkpoint = runningCheckpoint(step);
-    if (this.store.insertCheckpointIfAbsent) {
-      await this.store.insertCheckpointIfAbsent(checkpoint);
-    } else if (!(await this.store.getCheckpoint(step.runId, step.seq))) {
-      await this.store.saveCheckpoint(checkpoint);
-    }
+    await this.store.insertCheckpointIfAbsent?.(runningCheckpoint(step));
   }
 
   /** The step settled: no `running` checkpoint may be written after its outcome. */
@@ -10999,7 +11002,7 @@ export class WorkflowEngine {
       sticky,
       clock: this.clock,
       webhookUrl: this.webhookUrl,
-      startStep: (s) => this.startStep(s),
+      startStep: (s, previous) => this.startStep(s, previous),
       completeStep: (s) => this.completeStep(s),
       failStep: (s) => this.failStep(s),
       // Route the dispatch by the RUN's tenant (same reason as `startChild` below): the executing
