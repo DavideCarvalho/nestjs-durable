@@ -1354,6 +1354,8 @@ export interface WorkflowEngineDeps {
    * Persist a `running` checkpoint when a local step's body begins, so an in-flight step shows up
    * in the dashboard (and a fresh page load / REST query) the moment it starts — not only once it
    * completes. The `step.started` lifecycle event is emitted either way (the live SSE view always
+   * sees the start); this only controls the extra checkpoint write. Default `{ afterMs: 1000 }`: only
+   * a step still running after a second is checkpointed `running`, so short steps cost one write and a
    * long one still shows. `true` checkpoints every step as its body begins; `false` none. The late
    * checkpoint needs a store with {@link StateStore.insertCheckpointIfAbsent} (the bundled SQL stores
    * on Postgres, MySQL and SQLite); without it only `step.started` shows the start. A step retried
