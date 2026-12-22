@@ -44,7 +44,6 @@ import {
   type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import {
-  And,
   Between,
   Brackets,
   type DataSource,
@@ -58,7 +57,6 @@ import {
   LessThanOrEqual,
   Like,
   MoreThan,
-  MoreThanOrEqual,
   type QueryDeepPartialEntity,
   type Repository,
   type SelectQueryBuilder,
@@ -1289,14 +1287,12 @@ export class TypeOrmStateStore implements StateStore {
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
     const sqlite = ['sqlite', 'better-sqlite3', 'sqljs'].includes(this.dataSource.options.type);
     const end = sqlite ? prefixEnd(prefix) : undefined;
-    const rows = await this.waiters().find({
-      where: {
-        token:
-          end === undefined
-            ? Like(`${prefix}%`)
-            : And(Like(`${prefix}%`), MoreThanOrEqual(prefix), LessThan(end)),
-      },
-    });
+    // A query builder: the `And` operator a `find` would need is not in every TypeORM of the peer range.
+    const query = this.waiters()
+      .createQueryBuilder('w')
+      .where('w.token LIKE :like', { like: `${prefix}%` });
+    if (end !== undefined) query.andWhere('w.token >= :prefix AND w.token < :end', { prefix, end });
+    const rows = await query.getMany();
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
     // only the exact matches.
     return rows

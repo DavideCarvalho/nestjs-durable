@@ -43,6 +43,7 @@ model DurableWorkflowRun {
   @@index([status, wakeAt])
   @@index([workflow, status])
   @@index([tenantId, createdAt], map: "durable_workflow_runs_tenant_idx")
+  @@index([createdAt, id], map: "durable_workflow_runs_created_at_idx")
   @@map("durable_workflow_runs")
 }
 
@@ -90,6 +91,8 @@ model DurableSignalWaiter {
   parallelGroup String? @map("parallel_group")
 
   @@index([runId], map: "durable_signal_waiters_run_id_idx")
+  // Postgres only; leave it out on MySQL and SQLite. See "Postgres: index the waiter lookup" below.
+  // @@index([token(ops: raw("text_pattern_ops"))], map: "durable_signal_waiters_token_prefix_idx")
   @@map("durable_signal_waiters")
 }
 
@@ -170,6 +173,32 @@ schemas, so `schema` fails at construction on both. The name must be a plain ide
   PgBouncer in transaction mode a `SET search_path` leaks to other clients' connections. The
   `schema` option writes the schema into every statement instead.
 </Callout>
+
+### Postgres: index the waiter lookup
+
+Each run that settles looks up who waits on it by a token prefix. On a Postgres database whose collation
+is not `C`, only a `text_pattern_ops` index serves that lookup; without it the read scans every waiter.
+Other providers reject `ops`, so the shipped models carry this line as a comment. On Postgres, add it:
+
+```prisma title="schema.prisma"
+model DurableSignalWaiter {
+  // … the fields above
+  @@index([token(ops: raw("text_pattern_ops"))], map: "durable_signal_waiters_token_prefix_idx")
+}
+```
+
+### Upgrading: indexes added since you copied the models
+
+Nothing breaks without them; the reads they serve scan the table instead.
+
+| Index | Serves | Providers |
+| --- | --- | --- |
+| `durable_workflow_runs_created_at_idx` on `DurableWorkflowRun` | the newest-first run listing | all |
+| `durable_signal_waiters_token_prefix_idx` on `DurableSignalWaiter` | the waiter lookup of a settling run | Postgres |
+
+Add the two `@@index` lines above to your models and run `prisma migrate dev`. On a large Postgres table,
+create the migration with `--create-only` and write each index as `CREATE INDEX CONCURRENTLY`, alone in
+its migration file: the plain `CREATE INDEX` Prisma generates blocks writes to the table while it runs.
 
 ### Postgres: index the tag listing
 

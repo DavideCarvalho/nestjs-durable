@@ -166,4 +166,83 @@ describe.skipIf(skipped)('booting on a Postgres database in use', () => {
     await boot();
     expect(await indexes()).toEqual(Object.fromEntries(NEW_INDEXES.map((name) => [name, true])));
   });
+
+  /** An install from before `index`: it is missing, and the recorded fingerprint is an older one. */
+  async function before(index: string): Promise<void> {
+    await pool.query(`DROP INDEX "${index}"`);
+    await pool.query("UPDATE durable_schema_meta SET fingerprint = 'older'");
+  }
+
+  it('an index whose build failed is built by the next boot', async () => {
+    const name = 'durable_workflow_runs_created_at_idx';
+    await before(name);
+    const writer = await pool.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("UPDATE durable_workflow_runs SET status = 'running' WHERE id = 'r1'");
+      // The concurrent build waits for that transaction, gives up, and leaves the index invalid.
+      const messages = await boot({ lockTimeoutMs: 300 });
+      expect(messages[0]).toContain(`could not create the index ${name}`);
+      expect((await indexes())[name]).toBe(false);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
+    await boot();
+    expect((await indexes())[name]).toBe(true);
+    expect(await boot()).toEqual([]);
+  });
+
+  it('a build that cannot start is left to the next boot, not run as one that blocks writes', async () => {
+    const name = 'durable_workflow_runs_created_at_idx';
+    await before(name);
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('LOCK TABLE durable_workflow_runs IN SHARE UPDATE EXCLUSIVE MODE');
+      // Boot comes up: the plain `create index` of the schema diff would fail on that lock.
+      const messages = await boot({ lockTimeoutMs: 300 });
+      expect(messages[0]).toContain(`could not create the index ${name}`);
+      expect(await indexes()).not.toHaveProperty(name);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    await boot();
+    expect((await indexes())[name]).toBe(true);
+  });
+
+  it('an index another instance was building when it died is built by the next boot', async () => {
+    for (const [name, table, columns] of [
+      [
+        'durable_signal_waiters_token_prefix_idx',
+        'durable_signal_waiters',
+        'token text_pattern_ops',
+      ],
+      ['durable_workflow_runs_created_at_idx', 'durable_workflow_runs', 'created_at, id'],
+    ] as const) {
+      await before(name);
+      const writer = await pool.connect();
+      const peer = await pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query(`DELETE FROM ${table}`);
+        const { rows } = await peer.query('SELECT pg_backend_pid() AS pid');
+        const build = peer
+          .query(`CREATE INDEX CONCURRENTLY "${name}" ON ${table} (${columns})`)
+          .catch(() => undefined);
+        await expect.poll(async () => (await indexes())[name]).toBe(false);
+        await boot(); // while it builds: neither waits for it nor takes it as done
+        expect((await indexes())[name]).toBe(false);
+        await pool.query('SELECT pg_cancel_backend($1)', [rows[0]?.pid]);
+        await build;
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+        peer.release();
+      }
+      await boot();
+      expect((await indexes())[name]).toBe(true);
+    }
+  });
 });

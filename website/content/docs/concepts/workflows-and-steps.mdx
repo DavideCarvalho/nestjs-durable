@@ -181,7 +181,10 @@ cost of reload-survivable in-flight visibility.
 
 `trackStepStart: { afterMs: 1000 }` is in between: a step that finishes within a second writes only its
 result, and one still running after it gets its `running` checkpoint then. The checkpoint is never
-written over a step's result.
+written over a step's result, which needs a store that can insert only where no row is
+(`insertCheckpointIfAbsent`: the bundled SQL stores on Postgres, MySQL and SQLite have it). On a store
+without it, only the `step.started` event shows the start. A step retried after it failed is checkpointed
+`running` at once.
 
 ## Fan-out (parallel steps)
 

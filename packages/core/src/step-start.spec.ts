@@ -1,4 +1,5 @@
 import { WorkflowEngine } from './engine';
+import type { StepCheckpoint } from './interfaces';
 import { InMemoryStateStore } from './testing/in-memory-state-store';
 
 /**
@@ -80,7 +81,7 @@ describe('WorkflowEngine — local step start visibility', () => {
   });
 
   it('by default writes `running` only for a step still running after a second', async () => {
-    const store = new InMemoryStateStore();
+    const store = new InMemoryStateStore({ roundTripMethods: true });
     const statuses: string[] = [];
     const save = store.saveCheckpoint.bind(store);
     store.saveCheckpoint = async (cp) => {
@@ -135,7 +136,7 @@ describe('WorkflowEngine — local step start visibility', () => {
     });
 
     it('a longer one shows `running`, then its result', async () => {
-      const store = new InMemoryStateStore();
+      const store = new InMemoryStateStore({ roundTripMethods: true });
       const { engine, release } = slowStep(store, 10);
       await engine.start('wf', {}, 'run1');
       await vi.waitFor(async () => {
@@ -147,7 +148,7 @@ describe('WorkflowEngine — local step start visibility', () => {
     });
 
     it('a slow `running` write never lands after the result', async () => {
-      const store = new InMemoryStateStore();
+      const store = new InMemoryStateStore({ roundTripMethods: true });
       let land = () => {};
       const slow = new Promise<void>((resolve) => {
         land = resolve;
@@ -199,6 +200,76 @@ describe('WorkflowEngine — local step start visibility', () => {
           status: 'completed',
           output: 'theirs',
         });
+      }
+    });
+
+    it('a store that cannot insert only where no row is gets no late marker', async () => {
+      const store = new InMemoryStateStore();
+      const written: string[] = [];
+      const save = store.saveCheckpoint.bind(store);
+      const get = store.getCheckpoint.bind(store);
+      const at = new Date();
+      const theirs: StepCheckpoint = {
+        runId: 'run1',
+        seq: 0,
+        name: 'slow',
+        kind: 'local',
+        stepId: 'run1:0',
+        status: 'completed',
+        output: 'theirs',
+        attempts: 1,
+        enqueuedAt: at,
+        startedAt: at,
+        finishedAt: at,
+      };
+      // The run's new owner completes the step between a read of its position and a write to it.
+      store.getCheckpoint = async (runId, seq) => {
+        const read = await get(runId, seq);
+        if (!read) await save(theirs);
+        return read;
+      };
+      store.saveCheckpoint = async (cp) => {
+        written.push(cp.status);
+        return save(cp);
+      };
+      const { engine } = slowStep(store, 10);
+      await engine.start('wf', {}, 'run1');
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(written).toEqual([]);
+      const row = await get('run1', 0);
+      expect(row === null || row.output === 'theirs').toBe(true);
+    });
+
+    it('a step retried after it failed shows `running`, on every store', async () => {
+      for (const roundTripMethods of [false, true]) {
+        const store = new InMemoryStateStore({ roundTripMethods });
+        const engine = new WorkflowEngine({ store, trackStepStart: { afterMs: 10 } });
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let calls = 0;
+        engine.register('wf', '1', async (ctx) =>
+          ctx.localStep('flaky', async () => {
+            calls += 1;
+            if (calls === 1) throw new Error('first time');
+            await gate;
+            return 'second time';
+          }),
+        );
+        await engine.start('wf', {}, 'run1');
+        expect((await engine.waitForRun('run1')).status).toBe('failed');
+        expect((await store.getCheckpoint('run1', 0))?.status).toBe('failed');
+
+        await engine.requeue('run1');
+        await vi.waitFor(async () => {
+          expect((await store.getCheckpoint('run1', 0))?.status).toBe('running');
+        });
+        release();
+        await vi.waitFor(async () => {
+          expect((await store.getRun('run1'))?.status).toBe('completed');
+        });
+        expect((await store.getCheckpoint('run1', 0))?.output).toBe('second time');
       }
     });
 

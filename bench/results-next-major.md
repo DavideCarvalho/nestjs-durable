@@ -14,7 +14,8 @@ A local step that finishes within a second writes its result only.
 
 **Breaks:** code that reads a `running` checkpoint of a step younger than a second. A crash within that
 second leaves no row for the step, so a changed workflow body is not reported as non-deterministic at that
-position. `step.started` still fires at once. **Migrate:** `trackStepStart: true` restores 1.x.
+position. `step.started` still fires at once. A custom store without
+`insertCheckpointIfAbsent` shows no `running` checkpoint at all. **Migrate:** `trackStepStart: true` restores 1.x.
 
 ## 2. `(workflow, status, created_at)` replaces `(workflow, status)` on the runs table
 

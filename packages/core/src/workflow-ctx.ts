@@ -178,7 +178,8 @@ export interface CtxHost {
   clock(): number;
   webhookUrl?: ((token: string) => string) | undefined;
   /** Mark a local step's body as started — emits `step.started` and (optionally) a `running` checkpoint. */
-  startStep(step: StepRecord): Promise<void>;
+  /** `previous`: the status of the checkpoint already at the step's position, if any. */
+  startStep(step: StepRecord, previous?: StepCheckpoint['status']): Promise<void>;
   completeStep(step: StepRecord & { output: unknown }): Promise<void>;
   failStep(step: StepRecord & { error: StepError }): Promise<void>;
   callRemote<TInput, TOutput>(
@@ -333,15 +334,18 @@ export function createWorkflowCtx(
     // Announce the body has begun (and, when enabled, checkpoint it `running`) so the step is
     // visible in flight — not only once it settles. Skipped on replay: a completed step returns
     // above before reaching here, so this fires once, when the body actually first runs.
-    await host.startStep({
-      runId,
-      seq: current,
-      name,
-      kind: 'local',
-      attempts: 1,
-      enqueuedAt: startedAt,
-      startedAt,
-    });
+    await host.startStep(
+      {
+        runId,
+        seq: current,
+        name,
+        kind: 'local',
+        attempts: 1,
+        enqueuedAt: startedAt,
+        startedAt,
+      },
+      existing?.status,
+    );
     // Events are scoped per attempt — a retry starts a clean log, so the checkpoint reflects only
     // the attempt that actually completed (or the final failing one).
     let events: StepEvent[] = [];
