@@ -2,6 +2,7 @@ import {
   LIFECYCLE_PENDING_TAG,
   LIFECYCLE_REGISTRY_TAG,
   LIFECYCLE_REGISTRY_WORKFLOW,
+  type RunQuery,
   type ScheduleQuery,
   type ScheduleRecord,
   SINGLETON_ADMITTED_TAG,
@@ -2182,6 +2183,39 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
       },
     );
 
+    t('listCheckpointsByNamePrefixOfRuns reads several runs, each in seq order', async () => {
+      if (!store.listCheckpointsByNamePrefixOfRuns) return;
+      for (const id of ['r1', 'r2', 'r3']) await store.createRun(run({ id }));
+      await store.saveCheckpoint(checkpoint({ runId: 'r1', seq: 2, name: 'spawn:1' }));
+      await store.saveCheckpoint(checkpoint({ runId: 'r1', seq: 0, name: 'spawn:0' }));
+      await store.saveCheckpoint(checkpoint({ runId: 'r1', seq: 1, name: 'reserve' }));
+      await store.saveCheckpoint(checkpoint({ runId: 'r2', seq: 0, name: 'signal:child:c' }));
+      await store.saveCheckpoint(checkpoint({ runId: 'r3', seq: 0, name: 'spawn:0' }));
+
+      const rows = await store.listCheckpointsByNamePrefixOfRuns(
+        ['r1', 'r2', 'r1'],
+        ['spawn:', 'signal:child:'],
+      );
+      const of = (id: string) => rows.filter((c) => c.runId === id).map((c) => c.name);
+      expect(rows).toHaveLength(3);
+      expect(of('r1')).toEqual(['spawn:0', 'spawn:1']);
+      expect(of('r2')).toEqual(['signal:child:c']);
+      expect(await store.listCheckpointsByNamePrefixOfRuns([], ['spawn:'])).toEqual([]);
+      expect(await store.listCheckpointsByNamePrefixOfRuns(['r1'], [])).toEqual([]);
+    });
+
+    t('a token prefix finds every token under it and none beside it', async () => {
+      await store.createRun(run());
+      const under = ['runwait:a#', 'runwait:a#b#0', 'runwait:a#~', 'runwait:a#é', 'runwait:a#Z'];
+      const beside = ['runwait:a$', 'runwait:a"', 'runwait:a', 'runwait:ab#b#0', 'runwait:B#b#0'];
+      const tokens = [...under, ...beside];
+      let seq = 0;
+      for (const token of tokens) await store.putSignalWaiter({ token, runId: 'r1', seq: seq++ });
+      expect((await store.listSignalWaiters('runwait:a#')).map((w) => w.token).sort()).toEqual(
+        [...under].sort(),
+      );
+    });
+
     t('a name or token prefix matches literally — `_` and `%` are not wildcards', async () => {
       await store.createRun(run());
       await store.saveCheckpoint(checkpoint({ seq: 0, name: 'signal:child:job_1.onError.0' }));
@@ -2547,6 +2581,76 @@ export function runStateStoreContract(name: string, makeStore: StateStoreFactory
         (await store.listRuns({ updatedAfter: after, statuses: ['completed'] })).map((r) => r.id),
       ).toEqual(['edge']);
       if (store.countRuns) expect(await store.countRuns({ updatedAfter: after })).toBe(2);
+    });
+
+    t('keeps only the runs created at or before createdBefore, or due by wakeBefore', async () => {
+      const base = 1_700_000_000_000;
+      const at = (ms: number) => new Date(base + ms);
+      const add = (id: string, created: number, wake?: number) =>
+        store.createRun(
+          run({
+            id,
+            status: 'blocked',
+            createdAt: at(created),
+            updatedAt: at(created),
+            ...(wake !== undefined ? { wakeAt: base + wake } : {}),
+          }),
+        );
+      await add('a', 0);
+      await add('b', 1_000, 5_000);
+      await add('c', 2_000, 6_000);
+
+      const ids = async (query: RunQuery) => (await store.listRuns(query)).map((r) => r.id).sort();
+      expect(await ids({ createdBefore: base + 1_000 })).toEqual(['a', 'b']);
+      expect(await ids({ createdBefore: base - 1 })).toEqual([]);
+      // A run without a wake time is never due.
+      expect(await ids({ wakeBefore: base + 5_000 })).toEqual(['b']);
+      expect(await ids({ wakeBefore: base + 6_000, statuses: ['blocked'] })).toEqual(['b', 'c']);
+      expect(await ids({ wakeBefore: base + 9_000, createdBefore: base + 1_000 })).toEqual(['b']);
+      if (store.countRuns) expect(await store.countRuns({ wakeBefore: base + 5_000 })).toBe(1);
+    });
+
+    t('listPendingStepGroups returns the groups unfinished runs wait on, once each', async () => {
+      if (!store.listPendingStepGroups) return;
+      const add = async (
+        id: string,
+        status: WorkflowRun['status'],
+        over: Partial<StepCheckpoint>,
+      ) => {
+        await store.createRun(run({ id, status }));
+        await store.saveCheckpoint(
+          checkpoint({ runId: id, kind: 'remote', status: 'pending', ...over }),
+        );
+      };
+      await add('a', 'suspended', { workerGroup: 'g1' });
+      await add('b', 'running', { workerGroup: 'g1' });
+      await add('c', 'suspended', { workerGroup: 'g2' });
+      await add('settled', 'suspended', { workerGroup: 'g3', status: 'completed' });
+      await add('local', 'suspended', { workerGroup: 'g4', kind: 'local' });
+      await add('over', 'completed', { workerGroup: 'g5' });
+      await add('plain', 'suspended', {});
+
+      expect((await store.listPendingStepGroups(['running', 'suspended'])).sort()).toEqual([
+        'g1',
+        'g2',
+      ]);
+      expect(await store.listPendingStepGroups(['running'])).toEqual(['g1']);
+      expect(await store.listPendingStepGroups([])).toEqual([]);
+    });
+
+    t('listFinishedRunIds returns the finished runs among the ids asked for', async () => {
+      if (!store.listFinishedRunIds) return;
+      for (const status of ['completed', 'failed', 'cancelled', 'dead'] as const) {
+        await store.createRun(run({ id: status, status }));
+      }
+      for (const status of ['pending', 'running', 'suspended', 'blocked'] as const) {
+        await store.createRun(run({ id: status, status }));
+      }
+      const asked = ['completed', 'failed', 'cancelled', 'pending', 'running', 'suspended'];
+      expect(
+        (await store.listFinishedRunIds([...asked, 'completed', 'blocked', 'nobody'])).sort(),
+      ).toEqual(['cancelled', 'completed', 'failed']);
+      expect(await store.listFinishedRunIds([])).toEqual([]);
     });
 
     t('leaves out the runs of excludeWorkflows, in lists and in counts', async () => {

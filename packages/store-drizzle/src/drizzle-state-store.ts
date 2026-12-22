@@ -312,6 +312,38 @@ export class DrizzleStateStore implements StateStore {
     return rows.map(fromRunRow);
   }
 
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: workflowRuns.id })
+      .from(workflowRuns)
+      .where(
+        and(
+          inArray(workflowRuns.id, [...new Set(runIds)]),
+          inArray(workflowRuns.status, [...TERMINAL_RUN_STATUSES]),
+        ),
+      );
+    return rows.map((r) => r.id);
+  }
+
+  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const rows = await this.db
+      .selectDistinct({ group: stepCheckpoints.workerGroup })
+      .from(workflowRuns)
+      .innerJoin(stepCheckpoints, eq(stepCheckpoints.runId, workflowRuns.id))
+      .where(
+        and(
+          inArray(workflowRuns.status, statuses),
+          eq(stepCheckpoints.kind, 'remote'),
+          eq(stepCheckpoints.status, 'pending'),
+        ),
+      );
+    return rows.map((row) => row.group).filter((group): group is string => !!group);
+  }
+
   async deleteRun(runId: string): Promise<void> {
     // Child rows first, then the run — checkpoints, signal waiters, attribute rows.
     await this.db.delete(stepCheckpoints).where(eq(stepCheckpoints.runId, runId));
@@ -991,6 +1023,10 @@ export class DrizzleStateStore implements StateStore {
       query.updatedAfter !== undefined
         ? gte(workflowRuns.updatedAt, query.updatedAfter)
         : undefined,
+      query.createdBefore !== undefined
+        ? lte(workflowRuns.createdAt, query.createdBefore)
+        : undefined,
+      query.wakeBefore !== undefined ? lte(workflowRuns.wakeAt, query.wakeBefore) : undefined,
       // The tenant boundary, ANDed with everything else. This is not only a dashboard facet: it is
       // the fourth namespace-scoped worker path, because `engine.sweepTimeouts` cancels runs past
       // their `executionTimeout` via `listRuns({ workflow, status, namespace })` — unscoped here, a
@@ -1318,13 +1354,21 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
     const rows = await this.db
       .select()
       .from(stepCheckpoints)
       .where(
         and(
-          eq(stepCheckpoints.runId, runId),
+          inArray(stepCheckpoints.runId, [...new Set(runIds)]),
           or(...prefixes.map((p) => like(stepCheckpoints.name, `${p}%`))),
         ),
       )
@@ -1450,10 +1494,17 @@ export class DrizzleStateStore implements StateStore {
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
+    const end = prefixEnd(prefix);
     const rows = await this.db
       .select()
       .from(signalWaiters)
-      .where(like(signalWaiters.token, `${prefix}%`));
+      .where(
+        and(
+          like(signalWaiters.token, `${prefix}%`),
+          end !== undefined ? gte(signalWaiters.token, prefix) : undefined,
+          end !== undefined ? lt(signalWaiters.token, end) : undefined,
+        ),
+      );
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
     // only the exact matches.
     return rows
@@ -2087,6 +2138,17 @@ function decideIfPending(
     if (checkpoint.status !== 'pending') pending.delete(key);
   }
   return { wrote, writes: [...writes.values()] };
+}
+
+/**
+ * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined
+ * when its last character has no plain successor. SQLite's `LIKE` ignores ASCII case, so no index
+ * serves it: with this range next to it, the primary key does.
+ */
+function prefixEnd(prefix: string): string | undefined {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!(last < 0x7f)) return undefined;
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
 function excludedSet<T extends Table>(table: T, only?: string[]): Record<string, SQL> {

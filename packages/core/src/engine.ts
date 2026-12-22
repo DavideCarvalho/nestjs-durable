@@ -208,6 +208,7 @@ import {
   settledRunOf,
 } from './run-wait';
 import {
+  getRunsByIds,
   indexWaitersByRun,
   listSignalWaitersOfRuns,
   parseWebhookToken,
@@ -1026,6 +1027,33 @@ const SUSPEND_ELIGIBLE_STATUSES: RunStatus[] = SETTLE_ELIGIBLE_STATUSES.filter(
 
 /** How many orphaned runs one {@link WorkflowEngine.recoverIncomplete} pass asks the store for. */
 const RECOVERY_BATCH = 500;
+
+/** {@link WorkflowEngine.sweepRunWaits}: how many waited-on runs one status read covers. */
+const RUN_WAIT_BATCH = 500;
+
+/** {@link WorkflowEngine.purgeRuns}: how many runs one read of children covers. */
+const SUBTREE_READ_BATCH = 500;
+
+/** Rows grouped by their `runId`, each group in the order given. */
+function byRunId<T extends { runId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.runId);
+    if (group) group.push(row);
+    else groups.set(row.runId, [row]);
+  }
+  return groups;
+}
+
+/** The children a run awaits right now, read off its own live `child:` waiters. */
+function awaitedChildrenOf(waiters: readonly SignalWaiter[]): string[] {
+  return (
+    waiters
+      // A `waitForAny` child condition may name any run, not only one this run started.
+      .filter((w) => w.token.startsWith('child:') && !isAnyMember(w))
+      .map((w) => w.token.slice('child:'.length))
+  );
+}
 
 /** See `WorkflowEngine.runGates`. */
 interface RunGate {
@@ -4109,7 +4137,8 @@ export class WorkflowEngine {
    * chain that has since ended. Checks the waited-on runs in waiter order, skipping the ones that
    * have not settled, until it has resumed waiters of `limit` runs or checked
    * {@link LIFECYCLE_SWEEP_SCAN_MAX}, so long waits on runs still in flight cannot keep it from a
-   * wait owed a delivery. Returns how many waiters it resumed.
+   * wait owed a delivery. Which of them finished is one read per batch, so a poll that finds nothing
+   * to deliver costs two statements, not two per waited-on run. Returns how many waiters it resumed.
    */
   async sweepRunWaits(limit = 100): Promise<number> {
     const waiters = await this.store.listSignalWaiters(RUN_WAIT_TOKEN_PREFIX);
@@ -4121,17 +4150,32 @@ export class WorkflowEngine {
     const scanMax = Math.max(limit, WorkflowEngine.LIFECYCLE_SWEEP_SCAN_MAX);
     let delivered = 0;
     let acted = 0;
-    let examined = 0;
-    for (const target of targets) {
-      if (acted >= limit || examined >= scanMax) break;
-      examined += 1;
-      const resumed = await this.deliverRunWaits(target);
-      if (resumed > 0) {
-        delivered += resumed;
-        acted += 1;
+    const examined = [...targets].slice(0, scanMax);
+    for (let at = 0; at < examined.length && acted < limit; at += RUN_WAIT_BATCH) {
+      for (const target of await this.finishedAmong(examined.slice(at, at + RUN_WAIT_BATCH))) {
+        if (acted >= limit) break;
+        const resumed = await this.deliverRunWaits(target);
+        if (resumed > 0) {
+          delivered += resumed;
+          acted += 1;
+        }
       }
     }
     return delivered;
+  }
+
+  /** The runs among `runIds` that are finished, in the order given. */
+  private async finishedAmong(runIds: string[]): Promise<string[]> {
+    if (this.store.listFinishedRunIds) {
+      const finished = new Set(await this.store.listFinishedRunIds(runIds));
+      return runIds.filter((id) => finished.has(id));
+    }
+    const { runs, unread, error } = await readRunsByIds(this.store, runIds);
+    if (unread.length === runIds.length && error !== undefined) throw error;
+    return runIds.filter((id) => {
+      const run = runs.get(id);
+      return run !== undefined && TERMINAL_RUN_STATUSES.includes(run.status);
+    });
   }
 
   /** Events waiting for the control-plane publish in flight, in emit order (see {@link broadcastEvents}). */
@@ -5563,19 +5607,25 @@ export class WorkflowEngine {
       workflow,
       statuses: TIMEOUT_SWEPT_STATUSES,
       namespace,
+      createdBefore: deadline,
     });
     for (const run of inflight) {
       if (this.draining) return;
+      // A store that does not know `createdBefore` lists every in-flight run.
       if (run.createdAt.getTime() > deadline) continue;
       const error = { message: 'execution timeout', code: 'execution_timeout' };
-      await this.store.updateRun(
+      // Conditional: the run may have settled since the listing, and its outcome stands.
+      const cancelled = await (this.store.updateRunIf ?? this.updateRunIfFallback).call(
+        this.store,
         run.id,
+        TIMEOUT_SWEPT_STATUSES,
         await this.withLifecycleMarker(run, {
           status: 'cancelled',
           error,
           updatedAt: new Date(),
         }),
       );
+      if (!cancelled) continue;
       this.emit({
         type: 'run.failed',
         runId: run.id,
@@ -7599,8 +7649,12 @@ export class WorkflowEngine {
         ? await this.collectSubtrees(batch.map((r) => r.id))
         : batch.map((r) => r.id);
       const doomed: string[] = [];
+      const descendants = await getRunsByIds(
+        this.store,
+        ids.filter((id) => !known.has(id)),
+      );
       for (const id of ids) {
-        const status = known.has(id) ? known.get(id) : (await this.store.getRun(id))?.status;
+        const status = known.get(id) ?? descendants.get(id)?.status;
         if (status === undefined) continue; // already gone
         if (!TERMINAL_RUN_STATUSES.includes(status)) {
           // A live descendant of a finished root: cancel it with the tree, or leave it be.
@@ -7627,29 +7681,57 @@ export class WorkflowEngine {
     return this.purgeRuns({ namespace }, opts);
   }
 
-  /** The given runs plus every descendant, children before parents. One waiter scan for the batch. */
+  /**
+   * The given runs plus every descendant, children before parents. Reads a level of the trees at a
+   * time: the live waiters and the child-edge checkpoints of all its runs, one statement each.
+   */
   private async collectSubtrees(rootIds: string[]): Promise<string[]> {
-    const prefixes = CHILD_EDGE_PREFIXES;
-    const childrenOf = async (parent: string): Promise<string[]> => {
-      const ids = new Set(await this.awaitedChildIds(parent));
-      const cps = this.store.listCheckpointsByNamePrefix
-        ? await this.store.listCheckpointsByNamePrefix(parent, prefixes)
-        : (await this.store.listCheckpoints(parent)).filter((cp) =>
-            prefixes.some((p) => cp.name.startsWith(p)),
-          );
-      for (const id of childIdsOf(cps)) ids.add(id);
-      return [...ids];
-    };
+    const children = new Map<string, Set<string>>();
+    let level = [...new Set(rootIds)];
+    while (level.length > 0) {
+      for (const id of level) children.set(id, new Set());
+      const next = new Set<string>();
+      for (let at = 0; at < level.length; at += SUBTREE_READ_BATCH) {
+        for (const [parent, ids] of await this.childrenOfRuns(
+          level.slice(at, at + SUBTREE_READ_BATCH),
+        )) {
+          for (const id of ids) {
+            children.get(parent)?.add(id);
+            if (!children.has(id)) next.add(id);
+          }
+        }
+      }
+      level = [...next];
+    }
     const ordered: string[] = [];
     const seen = new Set<string>();
-    const visit = async (id: string): Promise<void> => {
+    const visit = (id: string): void => {
       if (seen.has(id)) return;
       seen.add(id);
-      for (const child of await childrenOf(id)) await visit(child);
+      for (const child of children.get(id) ?? []) visit(child);
       ordered.push(id); // post-order: children first
     };
-    for (const id of rootIds) await visit(id);
+    for (const id of rootIds) visit(id);
     return ordered;
+  }
+
+  /** The children of each of `parents` (see {@link runChildrenUnchecked}), read together. */
+  private async childrenOfRuns(parents: string[]): Promise<Map<string, string[]>> {
+    const readMany = this.store.listCheckpointsByNamePrefixOfRuns;
+    const out = new Map<string, string[]>();
+    if (!readMany) {
+      for (const id of parents) out.set(id, await this.runChildrenUnchecked(id));
+      return out;
+    }
+    // A parent awaiting a `ctx.all` has a waiter per child.
+    const waiters = byRunId(await listSignalWaitersOfRuns(this.store, parents));
+    const checkpoints = byRunId(await readMany.call(this.store, parents, CHILD_EDGE_PREFIXES));
+    for (const id of parents) {
+      const ids = new Set(awaitedChildrenOf(waiters.get(id) ?? []));
+      for (const child of childIdsOf(checkpoints.get(id) ?? [])) ids.add(child);
+      out.set(id, [...ids]);
+    }
+    return out;
   }
 
   /** Bulk-delete through the store's `deleteRuns`, or one `deleteRun` per id when it has none. */
@@ -7728,12 +7810,7 @@ export class WorkflowEngine {
    */
   /** The children `parentRunId` is awaiting right now, read off its own live `child:` waiters. */
   private async awaitedChildIds(parentRunId: string): Promise<string[]> {
-    return (
-      (await listSignalWaitersOfRuns(this.store, [parentRunId]))
-        // A `waitForAny` child condition may name any run, not only one this run started.
-        .filter((w) => w.token.startsWith('child:') && !isAnyMember(w))
-        .map((w) => w.token.slice('child:'.length))
-    );
+    return awaitedChildrenOf(await listSignalWaitersOfRuns(this.store, [parentRunId]));
   }
 
   /** The child runs of `parentRunId`; empty for a parent the caller may not see. */
@@ -7969,12 +8046,14 @@ export class WorkflowEngine {
    * the dashboard shows the run as running instead of no-worker. Only the BullMQ transport introspects
    * health, so on any other transport this is harmless (the groups just resolve to no `groupHealth`).
    *
-   * Cost: one `listRuns` over the non-terminal runs plus a checkpoint read each — a diagnostic-path
-   * scan, not a hot path. Scoped to `running`/`suspended`/`blocked` (a `pending` run has dispatched no
+   * Cost: one read on a store with {@link StateStore.listPendingStepGroups}, else one `listRuns` over
+   * the non-terminal runs plus a checkpoint read each. Scoped to `running`/`suspended`/`blocked` (a `pending` run has dispatched no
    * step yet) and deduped to distinct groups.
    */
   private async inflightStepGroups(): Promise<string[]> {
-    const inflight = await this.store.listRuns({ statuses: ['running', 'suspended', 'blocked'] });
+    const statuses: RunStatus[] = ['running', 'suspended', 'blocked'];
+    if (this.store.listPendingStepGroups) return this.store.listPendingStepGroups(statuses);
+    const inflight = await this.store.listRuns({ statuses });
     const groups = new Set<string>();
     for (const run of inflight) {
       for (const cp of await this.store.listCheckpoints(run.id)) {
@@ -11197,7 +11276,8 @@ export class WorkflowEngine {
    *  {@link resumeDueTimers}. Re-driving one re-checks the live fleet: it dispatches if a
    *  capable+compatible worker has appeared, else re-parks with a fresh `wakeAt` (design §7.5). */
   private async dueBlockedRuns(nowMs: number): Promise<WorkflowRun[]> {
-    const blocked = await this.store.listRuns({ statuses: ['blocked'] });
+    const blocked = await this.store.listRuns({ statuses: ['blocked'], wakeBefore: nowMs });
+    // The due check again, for a store that does not know `wakeBefore`.
     return blocked.filter(
       (r) =>
         (this.namespace === undefined ||

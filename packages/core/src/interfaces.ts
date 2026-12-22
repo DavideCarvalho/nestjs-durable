@@ -427,6 +427,19 @@ export interface StateStore {
    * Optional: without it the engine reads each run with {@link getRun}.
    */
   getRuns?(runIds: string[]): Promise<WorkflowRun[]>;
+  /**
+   * OPTIONAL: which of `runIds` are finished ({@link TERMINAL_RUN_STATUSES}), ids only. The poll asks
+   * it once per batch of runs somebody waits on (`ctx.waitForRun`), so it must not load the rows.
+   * Absent, the engine reads the runs ({@link getRuns}) and looks at their status.
+   */
+  listFinishedRunIds?(runIds: string[]): Promise<string[]>;
+  /**
+   * OPTIONAL: the distinct `workerGroup`s of the `pending` `remote` checkpoints of every run in one of
+   * `statuses`: the queues work is waiting on. `engine.workerHealth` (a console's workers view, a
+   * metrics scrape) asks it on every call. Absent, the engine lists those runs and reads each one's
+   * checkpoints.
+   */
+  listPendingStepGroups?(statuses: RunStatus[]): Promise<string[]>;
 
   /**
    * Hard-delete a run and all of its rows — the run plus its checkpoints, signal waiters, and
@@ -957,6 +970,15 @@ export interface StateStore {
    */
   listCheckpointsByNamePrefix?(runId: string, prefixes: string[]): Promise<StepCheckpoint[]>;
   /**
+   * OPTIONAL: {@link listCheckpointsByNamePrefix} for several runs in one read, each run's rows in
+   * `seq` order (the runs in any order). `engine.purgeRuns` finds the children of a whole batch with
+   * it. Absent, the engine reads one run at a time.
+   */
+  listCheckpointsByNamePrefixOfRuns?(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]>;
+  /**
    * How many of the run's checkpoints with `fromSeq <= seq <= toSeq` have one of `statuses`. The join
    * barrier of a step fan (`ctx.all` over a `@Step`) asks this on every result — "is any step of the
    * fan still `pending`?" — so it must be a count, not a load of the fan.
@@ -1272,6 +1294,18 @@ export interface RunQuery {
    * everything else. For a settled run that is when it settled, unless something wrote it since.
    */
   updatedAfter?: number | undefined;
+  /**
+   * Only runs created at or before this epoch ms (`created_at <= createdBefore`), ANDed with
+   * everything else. The execution-timeout sweep asks for the overdue runs with it. A store may
+   * ignore it (one written before it does): the engine checks what comes back.
+   */
+  createdBefore?: number | undefined;
+  /**
+   * Only runs whose `wakeAt` is set and at or before this epoch ms (`wake_at <= wakeBefore`), ANDed
+   * with everything else. The `blocked` runs due for another look are read with it. A store may
+   * ignore it, like {@link createdBefore}.
+   */
+  wakeBefore?: number | undefined;
   status?: RunStatus | undefined;
   /**
    * Match any of these statuses (a `status IN (...)` filter). ORed together, and ANDed with the other

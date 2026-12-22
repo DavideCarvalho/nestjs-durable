@@ -172,6 +172,23 @@ export class InMemoryStateStore implements StateStore {
     return out;
   }
 
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    return [...new Set(runIds)].filter((id) => {
+      const run = this.runs.get(id);
+      return run !== undefined && TERMINAL_RUN_STATUSES.includes(run.status);
+    });
+  }
+
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    const groups = new Set<string>();
+    for (const cp of this.checkpoints.values()) {
+      if (cp.kind !== 'remote' || cp.status !== 'pending' || !cp.workerGroup) continue;
+      const run = this.runs.get(cp.runId);
+      if (run && statuses.includes(run.status)) groups.add(cp.workerGroup);
+    }
+    return [...groups];
+  }
+
   async deleteRun(runId: string): Promise<void> {
     this.runs.delete(runId);
     for (const [key, cp] of this.checkpoints) {
@@ -736,6 +753,14 @@ export class InMemoryStateStore implements StateStore {
       const after = query.updatedAfter;
       runs = runs.filter((r) => r.updatedAt.getTime() >= after);
     }
+    if (query.createdBefore !== undefined) {
+      const before = query.createdBefore;
+      runs = runs.filter((r) => r.createdAt.getTime() <= before);
+    }
+    if (query.wakeBefore !== undefined) {
+      const before = query.wakeBefore;
+      runs = runs.filter((r) => r.wakeAt != null && r.wakeAt <= before);
+    }
     if (query.status) runs = runs.filter((r) => r.status === query.status);
     if (query.statuses) runs = runs.filter((r) => query.statuses?.includes(r.status));
     if (query.tag) runs = runs.filter((r) => r.tags?.includes(query.tag as string));
@@ -936,6 +961,17 @@ export class InMemoryStateStore implements StateStore {
         n += 1;
     }
     return n;
+  }
+
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    const rows: StepCheckpoint[] = [];
+    for (const id of new Set(runIds)) {
+      rows.push(...(await this.listCheckpointsByNamePrefix(id, prefixes)));
+    }
+    return rows;
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {

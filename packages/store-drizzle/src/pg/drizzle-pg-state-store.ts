@@ -481,6 +481,41 @@ export class DrizzlePgStateStore implements StateStore {
     return rows.map(fromRunRow);
   }
 
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db
+      .select({ id: this.t.workflowRuns.id })
+      .from(this.t.workflowRuns)
+      .where(
+        and(
+          inArray(this.t.workflowRuns.id, [...new Set(runIds)]),
+          inArray(this.t.workflowRuns.status, [...TERMINAL_RUN_STATUSES]),
+          this.scope(),
+        ),
+      );
+    return rows.map((r) => r.id);
+  }
+
+  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const { stepCheckpoints: cp, workflowRuns: r } = this.t;
+    const rows = await this.db
+      .selectDistinct({ group: cp.workerGroup })
+      .from(r)
+      .innerJoin(cp, eq(cp.runId, r.id))
+      .where(
+        and(
+          inArray(r.status, statuses),
+          eq(cp.kind, 'remote'),
+          eq(cp.status, 'pending'),
+          this.scope(),
+        ),
+      );
+    return rows.map((row) => row.group).filter((group): group is string => !!group);
+  }
+
   async deleteRun(runId: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await deleteRunsCascade(this.t, tx, [runId]);
@@ -1053,6 +1088,12 @@ export class DrizzlePgStateStore implements StateStore {
       query.updatedAfter !== undefined
         ? gte(this.t.workflowRuns.updatedAt, new Date(query.updatedAfter))
         : undefined,
+      query.createdBefore !== undefined
+        ? lte(this.t.workflowRuns.createdAt, new Date(query.createdBefore))
+        : undefined,
+      query.wakeBefore !== undefined
+        ? lte(this.t.workflowRuns.wakeAt, new Date(query.wakeBefore))
+        : undefined,
       // The tenant boundary. Also the engine's execution-timeout sweep path
       // (`listRuns({ workflow, status, namespace })`) — unscoped, it would cancel another tenant's runs.
       namespaceFilter(this.t, query.namespace),
@@ -1376,13 +1417,21 @@ export class DrizzlePgStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
     const rows = await this.db
       .select()
       .from(this.t.stepCheckpoints)
       .where(
         and(
-          eq(this.t.stepCheckpoints.runId, runId),
+          inArray(this.t.stepCheckpoints.runId, [...new Set(runIds)]),
           or(...prefixes.map((p) => like(this.t.stepCheckpoints.name, `${escapeLike(p)}%`))),
         ),
       )

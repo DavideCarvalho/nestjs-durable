@@ -103,6 +103,7 @@ import {
 import { type LiteHot, liteHotFor } from './hot-path';
 import {
   type DurableSchemaLogger,
+  detectSqlDialect,
   durableTableSchema,
   ensureMikroOrmDurableSchema,
 } from './schema';
@@ -169,6 +170,9 @@ function tableRef(
  * toward `maxCount`.
  */
 const RETENTION_EXCLUDED = [LIFECYCLE_REGISTRY_WORKFLOW];
+
+/** `listPendingStepGroups`: how many runs' checkpoints one read covers. */
+const STEP_GROUP_RUNS = 500;
 
 /** How many run ids `listRuns` loads per `IN (...)`, so an unbounded listing stays under every
  *  engine's bind-parameter limit. */
@@ -513,6 +517,39 @@ export class MikroOrmStateStore implements StateStore {
     if (runIds.length === 0) return [];
     const rows = await this.fork().find(WorkflowRunEntity, { id: { $in: [...new Set(runIds)] } });
     return rows.map(fromRunEntity);
+  }
+
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.fork().find(
+      WorkflowRunEntity,
+      { id: { $in: [...new Set(runIds)] }, status: { $in: [...TERMINAL_RUN_STATUSES] } },
+      { fields: ['id'] },
+    );
+    return rows.map((r) => r.id);
+  }
+
+  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const em = this.fork();
+    const runs = await em.find(
+      WorkflowRunEntity,
+      { status: { $in: statuses } },
+      { fields: ['id'], disableIdentityMap: true },
+    );
+    const groups = new Set<string>();
+    for (let at = 0; at < runs.length; at += STEP_GROUP_RUNS) {
+      const runIds = runs.slice(at, at + STEP_GROUP_RUNS).map((r) => r.id);
+      const rows = await em.find(
+        StepCheckpointEntity,
+        { runId: { $in: runIds }, kind: 'remote', status: 'pending' },
+        { fields: ['workerGroup'], disableIdentityMap: true },
+      );
+      for (const row of rows) if (row.workerGroup) groups.add(row.workerGroup);
+    }
+    return [...groups];
   }
 
   async deleteRun(runId: string): Promise<void> {
@@ -878,6 +915,12 @@ export class MikroOrmStateStore implements StateStore {
     if (query.excludeWorkflows?.length) and.push({ workflow: { $nin: query.excludeWorkflows } });
     if (query.updatedAfter !== undefined) {
       and.push({ updatedAt: { $gte: new Date(query.updatedAfter) } });
+    }
+    if (query.createdBefore !== undefined) {
+      and.push({ createdAt: { $lte: new Date(query.createdBefore) } });
+    }
+    if (query.wakeBefore !== undefined) {
+      and.push({ wakeAt: { $lte: new Date(query.wakeBefore) } });
     }
     if (query.namespace !== undefined) where.namespace = query.namespace;
     if (query.namespaces) and.push({ namespace: { $in: query.namespaces } });
@@ -1373,11 +1416,22 @@ export class MikroOrmStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
     const em = this.fork();
     const rows = await em.find(
       StepCheckpointEntity,
-      { runId, $or: prefixes.map((p) => ({ name: { $like: `${p}%` } })) },
+      {
+        runId: { $in: [...new Set(runIds)] },
+        $or: prefixes.map((p) => ({ name: { $like: `${p}%` } })),
+      },
       { orderBy: { seq: 'asc' } },
     );
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
@@ -1504,7 +1558,13 @@ export class MikroOrmStateStore implements StateStore {
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
     const em = this.fork();
-    const rows = await em.find(SignalWaiterEntity, { token: { $like: `${prefix}%` } });
+    const end = detectSqlDialect(this.orm) === 'sqlite' ? prefixEnd(prefix) : undefined;
+    const rows = await em.find(SignalWaiterEntity, {
+      token:
+        end === undefined
+          ? { $like: `${prefix}%` }
+          : { $like: `${prefix}%`, $gte: prefix, $lt: end },
+    });
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
     // only the exact matches.
     return rows
@@ -2061,6 +2121,17 @@ function toScheduleEntity(r: ScheduleRecord): ScheduleEntity {
   e.createdAt = r.createdAt;
   e.updatedAt = r.updatedAt;
   return e;
+}
+
+/**
+ * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined
+ * when its last character has no plain successor. SQLite's `LIKE` ignores ASCII case, so no index
+ * serves it: with this range next to it, the primary key does.
+ */
+function prefixEnd(prefix: string): string | undefined {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!(last < 0x7f)) return undefined;
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
 function fromScheduleEntity(e: ScheduleEntity): ScheduleRecord {

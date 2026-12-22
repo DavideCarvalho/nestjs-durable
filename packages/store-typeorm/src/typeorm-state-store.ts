@@ -44,6 +44,7 @@ import {
   type WorkflowRun,
 } from '@dudousxd/nestjs-durable-core';
 import {
+  And,
   Between,
   Brackets,
   type DataSource,
@@ -57,6 +58,7 @@ import {
   LessThanOrEqual,
   Like,
   MoreThan,
+  MoreThanOrEqual,
   type QueryDeepPartialEntity,
   type Repository,
   type SelectQueryBuilder,
@@ -410,6 +412,29 @@ export class TypeOrmStateStore implements StateStore {
     if (runIds.length === 0) return [];
     const rows = await this.runs().find({ where: { id: In([...new Set(runIds)]) } });
     return rows.map(fromRunEntity);
+  }
+
+  /** Ids only: which of `runIds` are finished. */
+  async listFinishedRunIds(runIds: string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.runs().find({
+      select: { id: true },
+      where: { id: In([...new Set(runIds)]), status: In([...TERMINAL_RUN_STATUSES]) },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /** The distinct groups the unfinished runs' pending dispatched steps wait on. */
+  async listPendingStepGroups(statuses: RunStatus[]): Promise<string[]> {
+    if (statuses.length === 0) return [];
+    const rows = await this.runs()
+      .createQueryBuilder('r')
+      .innerJoin(StepCheckpointEntity, 'cp', 'cp.runId = r.id')
+      .select('DISTINCT cp.workerGroup', 'grp')
+      .where('r.status IN (:...statuses)', { statuses })
+      .andWhere("cp.kind = 'remote' AND cp.status = 'pending'")
+      .getRawMany<{ grp: string | null }>();
+    return rows.map((row) => row.grp).filter((group): group is string => !!group);
   }
 
   async deleteRun(runId: string): Promise<void> {
@@ -818,6 +843,14 @@ export class TypeOrmStateStore implements StateStore {
     if (query.updatedAfter !== undefined) {
       qb.andWhere('r.updatedAt >= :updatedAfter', { updatedAfter: new Date(query.updatedAfter) });
     }
+    if (query.createdBefore !== undefined) {
+      qb.andWhere('r.createdAt <= :createdBefore', {
+        createdBefore: new Date(query.createdBefore),
+      });
+    }
+    if (query.wakeBefore !== undefined) {
+      qb.andWhere('r.wakeAt <= :wakeBefore', { wakeBefore: new Date(query.wakeBefore) });
+    }
     // The tenant partition. This is not only a dashboard facet: the engine's execution-timeout sweep
     // finds its in-flight runs through `listRuns({ workflow, status, namespace })`, so without this
     // predicate a namespaced worker would cancel ANOTHER tenant's long-running runs. `undefined`
@@ -1121,7 +1154,16 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async listCheckpointsByNamePrefix(runId: string, prefixes: string[]): Promise<StepCheckpoint[]> {
-    if (prefixes.length === 0) return [];
+    return this.listCheckpointsByNamePrefixOfRuns([runId], prefixes);
+  }
+
+  /** {@link listCheckpointsByNamePrefix} for several runs in one read. */
+  async listCheckpointsByNamePrefixOfRuns(
+    runIds: string[],
+    prefixes: string[],
+  ): Promise<StepCheckpoint[]> {
+    if (prefixes.length === 0 || runIds.length === 0) return [];
+    const runId = In([...new Set(runIds)]);
     const rows = await this.checkpoints().find({
       where: prefixes.map((p) => ({ runId, name: Like(`${p}%`) })),
       order: { seq: 'ASC' },
@@ -1230,7 +1272,16 @@ export class TypeOrmStateStore implements StateStore {
   }
 
   async listSignalWaiters(prefix: string): Promise<SignalWaiter[]> {
-    const rows = await this.waiters().find({ where: { token: Like(`${prefix}%`) } });
+    const sqlite = ['sqlite', 'better-sqlite3', 'sqljs'].includes(this.dataSource.options.type);
+    const end = sqlite ? prefixEnd(prefix) : undefined;
+    const rows = await this.waiters().find({
+      where: {
+        token:
+          end === undefined
+            ? Like(`${prefix}%`)
+            : And(Like(`${prefix}%`), MoreThanOrEqual(prefix), LessThan(end)),
+      },
+    });
     // `LIKE` reads `_` and `%` in the prefix as wildcards, so it can match more than the prefix: keep
     // only the exact matches.
     return rows
@@ -1736,6 +1787,17 @@ async function updateIfPending(
     .where({ runId, seq, status: 'pending' })
     .execute();
   return (result.affected ?? 0) > 0;
+}
+
+/**
+ * The first string after every string that starts with `prefix`, in SQLite's byte order; undefined
+ * when its last character has no plain successor. SQLite's `LIKE` ignores ASCII case, so no index
+ * serves it: with this range next to it, the primary key does.
+ */
+function prefixEnd(prefix: string): string | undefined {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!(last < 0x7f)) return undefined;
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
 }
 
 /** Whether `err` is the driver's duplicate-key error (Postgres, MySQL/MariaDB, SQLite). */
