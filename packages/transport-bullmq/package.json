@@ -38,11 +38,11 @@
   "devDependencies": {
     "@dudousxd/durable-worker": "workspace:^",
     "@dudousxd/nestjs-durable-core": "workspace:^",
-    "@testcontainers/redis": "12.2.3",
-    "bullmq": "^6.7.14",
+    "@testcontainers/redis": "12.2.4",
+    "bullmq": "^6.9.8",
     "ioredis": "^6.2.0",
     "tsup": "9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "module": "./dist/index.js",
