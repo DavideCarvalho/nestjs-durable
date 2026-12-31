@@ -36,15 +36,15 @@
   "devDependencies": {
     "@dudousxd/nestjs-durable-core": "workspace:^",
     "@dudousxd/nestjs-durable-testing": "workspace:^",
-    "@testcontainers/mysql": "12.2.3",
-    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/mysql": "12.2.4",
+    "@testcontainers/postgresql": "12.2.4",
     "better-sqlite3": "13.2.0",
     "mysql2": "3.27.0",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "tsup": "9.0.0",
     "typeorm": "^1.1.4",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "module": "./dist/index.js",
   "exports": {

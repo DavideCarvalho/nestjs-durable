@@ -34,11 +34,11 @@
     "@dudousxd/nestjs-durable-core": ">=0.1.0 <2.0.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-sqs": "^3.1190.0",
+    "@aws-sdk/client-sqs": "^3.1199.0",
     "@dudousxd/nestjs-durable-core": "workspace:^",
-    "testcontainers": "12.2.3",
+    "testcontainers": "12.2.4",
     "tsup": "9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "module": "./dist/index.js",

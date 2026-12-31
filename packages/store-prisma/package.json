@@ -43,11 +43,11 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "^7.10.1",
     "@prisma/client-runtime-utils": "7.10.1",
-    "@testcontainers/mysql": "12.2.3",
-    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/mysql": "12.2.4",
+    "@testcontainers/postgresql": "12.2.4",
     "prisma": "7.10.1",
     "tsup": "9.0.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "module": "./dist/index.js",
   "exports": {
