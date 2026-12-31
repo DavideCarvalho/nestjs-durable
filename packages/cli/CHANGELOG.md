@@ -1,5 +1,11 @@
 # @dudousxd/nestjs-durable-cli
 
+## 1.0.1
+
+### Patch Changes
+
+- [#509](https://github.com/DavideCarvalho/nestjs-durable/pull/509) [`d2dd767`](https://github.com/DavideCarvalho/nestjs-durable/commit/d2dd7673bc438f9b25d7f70bf59f60dd31497d40) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - Update `ts-morph` to 29 and `@typescript-eslint/utils` to 8.79.
+
 ## 1.0.0
 
 ### Major Changes
